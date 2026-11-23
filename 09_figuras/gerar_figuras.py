@@ -626,8 +626,8 @@ def fig14_transferencia() -> None:
         ax.bar(x, y, width=larg, color=cor, edgecolor=FUNDO, linewidth=1.5, label=nome)
         for xi, yi in zip(x, y):
             if np.isfinite(yi):
-                ax.text(xi, yi + 0.005, f"{yi:.2f}".replace(".", ","), ha="center", fontsize=7.5)
-    ax.set_xticks(range(len(anos)), [f"{a}" + ("\n(sem radar)" if a in (2022, 2023, 2024) else "") for a in anos])
+                ax.text(xi, yi + 0.005, f"{yi:.2f}".replace(".", ","), ha="center", fontsize=6.5)
+    ax.set_xticks(range(len(anos)), [str(a) for a in anos])
     ax.set_xlabel("Safra de teste")
     ax.set_ylim(0.5, 0.98)
     ax.set_ylabel("F1 do trigo")
@@ -642,39 +642,76 @@ def fig15_datas_fenologicas() -> None:
     dirs = [d for d in sorted((INT / "series").glob("*_S1")) if (d / "metricas_glebas.parquet").exists()]
     if not dirs:
         return
-    cores = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"]
-    fig, axs = plt.subplots(1, 2, figsize=(12, 4))
-    for d, cor in zip(dirs, cores):
+    emerg, colh = {}, {}
+    for d in dirs:
         ano = d.name.split("_")[0]
         m = pd.read_parquet(d / "metricas_glebas.parquet")
         t = m[(m["classe"] == "trigo") & m["coerente"]]
-        e = (t["t_emergencia"] - t["plantio_previsto"]).dt.days.dropna().clip(-60, 90)
-        axs[0].hist(e, bins=np.arange(-60, 95, 5), histtype="step", lw=1.8, color=cor, density=True,
-                    label=f"{ano} (mediana {e.median():.0f} d)")
+        emerg[ano] = (t["t_emergencia"] - t["plantio_previsto"]).dt.days.dropna().clip(-60, 90)
         col = t["DT_INIC_COLHEITA"] + (t["DT_FIM_COLHEITA"] - t["DT_INIC_COLHEITA"]) / 2
         c = (t["t_colheita_radar"] - col).dt.days.dropna().clip(-90, 90)
         if len(c) > 50:
-            axs[1].hist(c, bins=np.arange(-90, 95, 5), histtype="step", lw=1.8, color=cor, density=True,
-                        label=f"{ano} (n = {len(c)}, mediana {c.median():.0f} d)")
-    axs[0].axvline(0, color=TINTA2, lw=0.8, ls=":")
-    axs[1].axvline(0, color=TINTA2, lw=0.8, ls=":")
+            colh[ano] = c
+    fig, axs = plt.subplots(1, 2, figsize=(12, 4.2))
+    for ax, dados, cor in ((axs[0], emerg, "#2a78d6"), (axs[1], colh, "#eb6834")):
+        anos = list(dados)
+        bp = ax.boxplot([dados[a] for a in anos], vert=False, widths=0.6, whis=(10, 90), showfliers=False,
+                        patch_artist=True, medianprops={"color": TINTA, "lw": 1.6})
+        for b in bp["boxes"]:
+            b.set(facecolor=cor, alpha=0.35, edgecolor=cor)
+        for a, y in zip(anos, range(1, len(anos) + 1)):
+            ax.text(92, y, f"{dados[a].median():.0f} d (n = {len(dados[a])})",
+                    va="center", fontsize=7.5, color=TINTA2)
+        ax.set_yticks(range(1, len(anos) + 1), anos)
+        ax.invert_yaxis()
+        ax.axvline(0, color=TINTA2, lw=0.8, ls=":")
+        ax.xaxis.grid(True); ax.set_axisbelow(True)
+    axs[0].set_xlim(-60, 125); axs[1].set_xlim(-90, 125)
     axs[0].set_xlabel("Emergência detectada (eq. 26) − plantio previsto no SICOR (dias)")
     axs[1].set_xlabel("Colheita detectada pelo radar (eq. 28) − colheita prevista no SICOR (dias)")
-    for ax in axs:
-        ax.set_ylabel("Densidade")
-        ax.legend(fontsize=7.5)
-        ax.yaxis.grid(True); ax.set_axisbelow(True)
-    axs[0].set_title("Emergência: validação independente pelas datas do SICOR", loc="left")
+    axs[0].set_title("Emergência: validação pelas datas do SICOR", loc="left")
     axs[1].set_title("Colheita pelo radar (κ = 2 dB, a recalibrar)", loc="left")
-    fig.suptitle("Trigo coerente (eq. 8), Sul", x=0.01, ha="left", fontsize=11)
+    fig.suptitle("Trigo coerente (eq. 8), Sul; caixas P25–P75, hastes P10–P90, mediana à direita",
+                 x=0.01, ha="left", fontsize=11)
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     salvar(fig, "fig15_validacao_datas_fenologicas")
+
+
+# ------------------------------------------------------------------ fig16 ganho do radar por safra
+def fig16_radar_por_safra() -> None:
+    arqs = sorted((INT / "selecao").glob("rf_fases_*_S1.csv"))
+    if not arqs:
+        return
+    r = pd.concat([pd.read_csv(a).assign(ano=int(a.stem.split("_")[2])) for a in arqs])
+    r = r[(r["alinhamento"] == "emergencia") & (r["modelo"] == "todas")]
+    anos = sorted(r["ano"].unique())
+    series = [("optico", "Óptico", "#2a78d6"), ("optico+radar", "Óptico + radar", "#eb6834"), ("radar", "Só radar", "#1baf7a")]
+    fig, ax = plt.subplots(figsize=(9, 4.2))
+    larg = 0.26
+    for k, (v, nome, cor) in enumerate(series):
+        s = r[r["variaveis"] == v].set_index("ano")["F1"]
+        y = [s.get(a, np.nan) for a in anos]
+        x = np.arange(len(anos)) + (k - 1) * larg
+        ax.bar(x, y, width=larg, color=cor, edgecolor=FUNDO, linewidth=1.5, label=nome)
+        for xi, yi in zip(x, y):
+            if np.isfinite(yi):
+                ax.text(xi, yi + 0.005, f"{yi:.2f}".replace(".", ","), ha="center", fontsize=7)
+    ax.axvspan(4.5, 7.5, color=TINTA2, alpha=0.08, lw=0)
+    ax.text(6, 0.96, "Sentinel-1 quase ausente", ha="center", fontsize=8, color=TINTA2)
+    ax.set_xticks(range(len(anos)), [str(a) for a in anos])
+    ax.set_xlabel("Safra (validação por blocos de 50 km dentro da safra)")
+    ax.set_ylim(0.2, 1.0)
+    ax.set_ylabel("F1 do trigo")
+    ax.yaxis.grid(True); ax.set_axisbelow(True)
+    ax.legend(loc="lower left", fontsize=7.5)
+    ax.set_title("Ganho do radar por safra (RF por gleba, 6 fases alinhadas à emergência), Sul", loc="left")
+    salvar(fig, "fig16_radar_por_safra")
 
 
 FIGURAS = [fig01_fluxograma, fig02_mapa_area_municipal, fig03_pareto_uf, fig04_series_uf, fig05_mapa_expansao,
            fig06_mapa_dominio, fig07_glebas_sicor, fig08_mapa_cobertura_sicor, fig09_curvas_classe,
            fig10_heatmap_jm, fig11_rf_fases, fig12_confusao, fig13_cobertura_s1, fig14_transferencia,
-           fig15_datas_fenologicas]
+           fig15_datas_fenologicas, fig16_radar_por_safra]
 
 
 def main() -> None:

@@ -105,6 +105,31 @@ Cada decisão pode ser revista; a análise de sensibilidade indicada deve acompa
 - **Transferência 2019 → 2023 (prévia do E5)**, só óptico + fenologia: emergência 0,693 (perda 0,061) × calendário 0,664 (perda 0,091). O alinhamento à emergência transfere melhor (a favor de H3), mas a perda ainda é > 0,05.
 - Recomendação: treinar com várias safras juntas e avaliar deixando uma safra de fora (leave-one-year-out); estender a extração de séries a 2017–2025.
 
+## Extensão a 2017–2025 (S1): RF por safra e transferência entre safras
+
+Séries, J-M e RF por gleba refeitos para as nove safras (mesma amostra e protocolo do piloto 2019). Figuras: `09_figuras/fig14`, `fig15`, `fig16`.
+
+- **Ganho do radar por safra** (F1 do trigo, 6 fases alinhadas à emergência, CV por blocos): óptico → óptico+radar = 2017 0,72→0,73; 2018 0,66→0,73; 2019 0,77→0,82; 2020 0,78→0,82; 2021 0,73→0,79; 2025 0,78→0,82. Em 2022–2024 o ganho é nulo (só radar: F1 0,23–0,35), o que confirma a lacuna do Sentinel-1. O ganho de 2025 (+0,05) confirma o S1C.
+- **Ranking das fases estável em todas as safras**: espigamento ≈ alongamento > enchimento > perfilhamento > maturação > estabelecimento (rank médio, óptico e óptico+radar). A seleção de fases do piloto 2019 vale para a série.
+- **Transferência temporal (E5), só óptico + fenologia, média das 9 safras de teste:**
+
+| Treino | Emergência | Calendário |
+|---|---|---|
+| Mesma safra (CV por blocos) | 0,789 | 0,797 |
+| Uma única outra safra (média dos pares) | 0,722 | 0,697 |
+| Demais 8 safras (leave-one-year-out) | 0,765 | 0,768 |
+
+  - Com treino em uma única safra, o alinhamento à emergência transfere melhor (+0,025; a favor de H3). Com treino em várias safras, os dois alinhamentos se equivalem: a diversidade de anos absorve a variação de calendário.
+  - Perda média do leave-one-year-out em relação à validação dentro da safra: **0,024 (emergência) e 0,029 (calendário)**, abaixo do limite de 0,05. A maior perda é em 2025 (0,81 → 0,71 emergência; 0,74 calendário), safra de menor área financiada e com mais confusão aveia → trigo.
+- 2025 (óptico+radar): aveia → trigo em 173 glebas; cevada → trigo em 96 glebas. A confusão com as aveias continua a principal fonte de erro.
+- Validação das datas (fig15): emergência − plantio previsto no SICOR, mediana de 4 a 19 dias por safra (P10–P90 entre cerca de −10 e +40 dias). Colheita pelo radar − colheita prevista: mediana de 13 a 28 dias, exceto 2017 (−9 dias). κ continua a recalibrar.
+
+**Decisões adotadas:**
+1. O classificador de produção (C1) será treinado com **todas as safras juntas** e avaliado por leave-one-year-out, com blocos espaciais dentro de cada safra.
+2. Variáveis: compósitos das 6 fases alinhados à emergência **+ datas fenológicas** (mantido). O ganho do alinhamento aparece quando há poucas safras de treino, que é o caso da retroação (2000–2016) e do E6 (SP e MG).
+3. Dois modelos por período: **óptico+radar** (2017–2021, 2025 em diante) e **só óptico** (2022–2024 e retroação). O de só óptico é treinado com todas as safras.
+4. Próximo passo: estender a extração aos estratos S2/S3 e às safras com Landsat/HLS para a retroação, e montar o classificador multissafra em `05_classificacao/`.
+
 ## H2 revisada
 
 A aveia do SICOR é de grão/forragem e é colhida; a hipótese sobre a maturação vale para a aveia de **cobertura**, que precisa de amostras de interpretação visual.

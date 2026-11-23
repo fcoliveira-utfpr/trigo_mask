@@ -24,7 +24,8 @@ Escopo geográfico: **PR, RS, SC, SP e MG = 97,5% da área de trigo em 2021–20
 | `fig11_rf_fases_map_<ano>` | F1 por fase isolada e acumulação progressiva (MAP) | Etapa (vi), E1, E2 |
 | `fig12_matriz_confusao_<ano>` | Matriz de confusão do RF por gleba | E9 (cevada, aveia) |
 | `fig13_cobertura_sentinel1` | Aquisições Sentinel-1 por safra (mapas e mediana nas glebas) | Lacuna de 2022–2024 |
-| `fig14_transferencia_temporal` | F1 dentro da safra × treino nas demais safras (emergência × calendário) | E5, H3 |
-| `fig15_validacao_datas_fenologicas` | Emergência e colheita detectadas × datas previstas no SICOR | Etapa (ix) |
+| `fig14_transferencia_temporal` | F1 dentro da safra × treino nas demais safras (leave-one-year-out, 2017–2025; emergência × calendário) | E5, H3 |
+| `fig15_validacao_datas_fenologicas` | Emergência e colheita detectadas × datas previstas no SICOR, por safra (boxplots) | Etapa (ix) |
+| `fig16_radar_por_safra` | F1 do trigo por safra: óptico, óptico + radar e só radar | E1, lacuna 2022–2024 |
 
 Paleta validada para daltonismo (validador CVD); cores fixas por entidade: PR azul, RS laranja, SC verde-água, SP amarelo, MG magenta, demais UFs cinza; trigo sempre azul. Sequencial em azul; divergente vermelho ↔ cinza ↔ azul.
