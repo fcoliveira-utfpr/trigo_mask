@@ -130,6 +130,34 @@ Séries, J-M e RF por gleba refeitos para as nove safras (mesma amostra e protoc
 3. Dois modelos por período: **óptico+radar** (2017–2021, 2025 em diante) e **só óptico** (2022–2024 e retroação). O de só óptico é treinado com todas as safras.
 4. Próximo passo: estender a extração aos estratos S2/S3 e às safras com Landsat/HLS para a retroação, e montar o classificador multissafra em `05_classificacao/`.
 
+## C1 multissafra por gleba (2017–2025, S1)
+
+Script `05_classificacao/01_c1_multissafra.py`. 26.892 glebas; compósitos das 6 fases alinhados à emergência + datas fenológicas (+ variáveis do radar e datas da colheita e do máximo de $R_{pol}$ na versão com radar). Cada bloco de 50 km tem uma dobra fixa em todas as safras.
+
+- Ajuste (só óptico, validação por blocos): RF com folha mínima 2 e 30% das variáveis por nó (F1 0,789); XGBoost com profundidade 6 e taxa 0,1 (0,809; com profundidade 4, 0,773).
+
+F1 do trigo (todas as safras):
+
+| Versão | Modelo | Blocos (mapas 2017–2025) | Safra + blocos (retroação) |
+|---|---|---|---|
+| Só óptico (9 safras) | RF (C1a) | 0,789 | 0,754 |
+| Só óptico (9 safras) | XGBoost (C1c) | 0,809 | 0,767 |
+| Óptico + radar (6 safras) | RF (C1a) | 0,832 | 0,791 |
+| Óptico + radar (6 safras) | XGBoost (C1c) | **0,871** | 0,813 |
+
+- **XGBoost > RF** em +0,02 a +0,04 em todos os casos (E4). Com radar e blocos, o F1 por safra fica entre 0,85 e 0,88.
+- **Radar com treino multissafra:** +0,04 (RF) e +0,06 (XGBoost) no esquema por blocos.
+- **Custo de não ter rótulos da safra** (blocos → safra + blocos): −0,04 a −0,06.
+- Confusões (RF, óptico+radar, blocos): aveia → trigo 715 e cevada → trigo 701, contra 5.303 trigos corretos. O triticale é quase todo classificado como trigo (100 de 149) e pode ser agregado ao trigo ou removido do treino.
+- **Anomalia de 2025 (só óptico):** XGBoost com a safra fora do treino tem F1 0,588 (precisão 0,92, revocação 0,43); 426 das 1.088 glebas de trigo vão para cevada. Não é geografia (a participação PR/RS/SC é estável) nem duração do ciclo. É um **deslocamento de todas as classes na safra**: EVI e LSWI +0,2 a +0,6 desvio-padrão, PSRI da maturação +0,4 a +0,5, igual no trigo e na cevada. O trigo de 2025 cai na região da cevada das outras safras. Com radar, o efeito é menor (RF 0,827). Correção em teste: centrar as variáveis pela mediana da safra (não exige rótulos, aplicável à retroação).
+- **Teste da centragem pela mediana da safra** (XGBoost só óptico, safra + blocos): 2025 passa de 0,588 para 0,698 (+0,11), mas 2017, 2018, 2019 e 2024 perdem de 0,02 a 0,04; média 0,767 → 0,771. A centragem corrige uma safra deslocada e acrescenta ruído nas demais. Além disso, a mediana da safra depende da composição de classes, que no mapa muda com a área de trigo.
+
+**Decisões adotadas:**
+1. **C1c (XGBoost, profundidade 6, taxa 0,1) é o classificador de referência**; o RF (C1a) fica como comparação no E4.
+2. Mapas de 2017–2025: treino com todas as safras, incluindo a safra mapeada; com radar onde houver (F1 esperado ~0,87) e só óptico em 2022–2024 (~0,79).
+3. Retroação: sem centragem por padrão. O efeito de safra é o principal risco: uma safra atípica pode perder ~0,2 de F1. Variantes a avaliar no E5: centragem por uma referência estável (pixels agrícolas do domínio, e não a amostra), adaptação de domínio com pseudo-rótulos de alta confiança da própria safra e uso das curvas por classe como âncora.
+4. Triticale: agregar ao trigo no treino ou remover (100 de 149 glebas já são classificadas como trigo). Decidir com o E9.
+
 ## H2 revisada
 
 A aveia do SICOR é de grão/forragem e é colhida; a hipótese sobre a maturação vale para a aveia de **cobertura**, que precisa de amostras de interpretação visual.
