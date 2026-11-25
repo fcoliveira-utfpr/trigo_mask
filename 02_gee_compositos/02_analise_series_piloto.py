@@ -122,10 +122,12 @@ def colheita_radar(s: pd.DataFrame, t_inicio: pd.Timestamp) -> tuple[pd.Timestam
 
 
 # ------------------------------------------------------------------ métricas por gleba
-def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int) -> tuple[pd.DataFrame, dict]:
+def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int,
+             vars_s2: tuple[str, ...] = ("NDVI", "EVI", "NDPI", "PSRI", "LSWI", "NDRE")) -> tuple[pd.DataFrame, dict]:
+    """Métricas por gleba. `s2` é a série óptica (Sentinel-2 ou Landsat) com as colunas de `vars_s2`."""
     g = grade(pd.Timestamp(f"{ano}-03-01"), pd.Timestamp(f"{ano + 1}-01-10"))
     s2g, s1g = dict(tuple(s2.groupby("gid"))), dict(tuple(s1.groupby("gid")))
-    vars_s2 = ["NDVI", "EVI", "NDPI", "PSRI", "LSWI", "NDRE"]
+    vars_s2 = list(vars_s2)
     curvas = {v: {} for v in vars_s2}
     linhas = []
     for _, a in amostra.iterrows():
@@ -181,7 +183,10 @@ def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int
         linhas.append(lin)
 
     m = amostra.drop(columns="geometry").merge(pd.DataFrame(linhas), on="gid")
-    dias = lambda a, b: (m[a] - m[b]).dt.days.abs()
+    for c in ("t_Rpol_max", "t_colheita_radar"):  # série sem radar (Landsat)
+        if c not in m:
+            m[c] = pd.Series(pd.NaT, index=m.index, dtype=m["t_ref"].dtype)
+    dias =lambda a, b: (m[a] - m[b]).dt.days.abs()
     m["coerente_optico"] = (m["delta_NDVI"] >= DELTA_MIN) & (dias("t_pico", "t_ref") <= TAU)
     m["verificavel_optico"] = m["n_opt_ciclo"] >= MIN_OBS_OPTICAS
     m["coerente_radar"] = (dias("t_Rpol_max", "t_ref") <= TAU) & m["t_colheita_radar"].notna()

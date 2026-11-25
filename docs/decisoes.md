@@ -186,3 +186,27 @@ A aveia do SICOR é de grão/forragem e é colhida; a hipótese sobre a maturaç
 - Motivo: SP e MG somam mais área que MS, GO, DF e BA juntos e são onde a área cresce (fora do Sul: 95 mil ha em 2010 → 365 mil ha em 2025). Incluir o MS acrescentaria só 1,2 p.p.
 - O trigo de MG (sequeiro e irrigado) mantém no projeto a contribuição sobre o trigo tropical.
 - O domínio de mapeamento passa a ser o domínio da Etapa 1 restrito a PR, RS, SC, SP e MG.
+
+## C1 só Landsat por gleba (2017–2025, S1): base da retroação
+
+Scripts `02_gee_compositos/04_series_glebas_landsat.py` (séries Landsat C2 L2 — L7, L8 e L9 — nas mesmas amostras do Sentinel-2, 30 m, máscara QA_PIXEL e QA_RADSAT) e `05_classificacao/03_c1_landsat.py`. Mesmos rótulos e protocolo do C1 multissafra; a emergência, o pico e a maturação são calculados na própria série Landsat. Índices: NDVI, EVI, NDPI (vermelho/SWIR1), LSWI, PSRI com NIR no denominador e NBR2 no lugar do NDRE (o Landsat não tem borda do vermelho).
+
+- Extração: todas as glebas das amostras têm série (3.770 a 4.440 por safra; 26.635 glebas comuns às três variantes). Fenologia Landsat × Sentinel-2 no teste de 2019: diferença mediana de 0 dia na emergência e no pico.
+
+F1 do trigo, mesmas 26.635 glebas (todas as safras):
+
+| Variante | RF blocos | RF safra+blocos | XGB blocos | XGB safra+blocos |
+|---|---|---|---|---|
+| Sentinel-2 (só óptico) | 0,789 | 0,752 | 0,809 | 0,766 |
+| Landsat (L7+L8+L9, ~8 dias) | 0,748 | 0,718 | 0,752 | **0,725** |
+| Landsat 8 isolado (16 dias) | 0,731 | 0,695 | 0,728 | 0,702 |
+
+- **Custo de trocar o Sentinel-2 pelo Landsat:** −0,04 a −0,06. A vantagem do XGBoost sobre o RF quase some com o Landsat (+0,004 a +0,007).
+- **Custo de ter uma única plataforma:** mais −0,02 a −0,03. Afeta as safras com um só Landsat em operação (2012, só L7 SLC-off) e eventuais lacunas.
+- **Retroação esperada (safra+blocos):** F1 ~0,72 com duas plataformas e ~0,70 com uma, antes da harmonização entre sensores.
+- 2025 continua a pior safra fora do treino, mas o efeito é menor no Landsat (XGB 0,665) que no Sentinel-2 (0,584). Isso indica que parte do deslocamento de 2025 vem do Sentinel-2 (talvez o S2C ou a mudança de processamento) e não só da safra.
+
+**Decisões adotadas:**
+1. Classificador da retroação: **XGBoost (C1c) só Landsat**, treinado com as 9 safras (2017–2025) e com as mesmas variáveis (6 fases alinhadas à emergência + datas fenológicas). O RF segue como comparação.
+2. Risco principal ainda não medido: o treino tem só ETM+ e OLI, e a retroação de 2000–2011 usa sobretudo o TM (Landsat 5). Próximo passo (E1/E5): (a) treinar só com OLI e testar só com ETM+ nas mesmas glebas de 2017–2021, para medir a transferência entre sensores; (b) repetir com a harmonização de Roy et al. (2016) entre ETM+ e OLI; (c) extrair as glebas de 2013–2016 do SICOR (L7+L8) para ampliar o treino e aproximar as safras-alvo.
+3. Mapas de 2017–2025 continuam com o Sentinel-2 (C1c, com radar onde houver); o Landsat entra só na retroação e no E1.
