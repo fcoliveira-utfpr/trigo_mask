@@ -279,3 +279,43 @@ Glebas do SICOR (ponto interior; ~200 por classe) dentro de cada definição:
 - `05_classificacao/06_xgb_gee.py`: XGBoost binário (trigo × demais) convertido para `ee.Classifier.decisionTreeEnsemble` (modo REGRESSION devolve a média das folhas; margem = base + n_árvores · média). Teste em 300 glebas: diferença máxima de margem 5 × 10⁻⁶ e nenhuma troca de classe. 300 árvores = 1,1 MB de texto. Faltantes substituídos por −999 no treino e na imagem.
 
 **Próximos passos:** (1) janela municipal no `05_variaveis_pixel.py` (raster da climatologia como asset); (2) modelo binário × multiclasse agregado; (3) classes de fundo do MapBiomas; (4) mapa piloto de 2019 (S2 só óptico) e avaliação por pixel nas glebas fora do treino; (5) variáveis do Sentinel-1 por pixel.
+
+### Binário × multiclasse e classes de fundo
+
+`05_classificacao/07_binario_multiclasse.py` (janela municipal; binário com faltantes = −999, como vai para o GEE):
+
+| F1 (blocos / safra+blocos) | Multiclasse | Binário |
+|---|---|---|
+| S2 só óptico | 0,802 / 0,759 | 0,806 / 0,764 |
+| S2 + radar | 0,868 / 0,810 | 0,864 / 0,814 |
+| Landsat | 0,744 / 0,714 | 0,765 / 0,736 |
+
+O binário tem mais revocação e menos precisão (limiar 0,5 com pesos balanceados), o que fica para a calibração. **Decisão:** modelo do mapa = XGBoost binário trigo × demais.
+
+Classes de fundo (`02_gee_compositos/07_amostras_fundo.py`): pontos aleatórios nos municípios do domínio S1, classe do MapBiomas no ano, cotas de 1.500 de lavoura (39/41), 400 de pastagem, 250 de campo e 250 de floresta por safra. Na lavoura, só os pixels **sem** ciclo de inverno entram como pousio (sem emergência ou ΔNDVI < 0,15): de 40% a 60% dos pixels de lavoura do domínio S1 têm ciclo de inverno e foram descartados. Resultado: 1.270 a 1.800 pixels de fundo por safra (S2 2017–2025 e Landsat 2016–2025).
+
+### Radar por pixel
+
+`05_variaveis_pixel.variaveis(..., radar=True)`: órbita relativa dominante por pixel, média diária, boxcar espacial e as mesmas variáveis da gleba. Validação no bloco 100_168 (2019): compósitos de VV, VH, R_pol e RVI com r ≈ 0,98 e viés ~0,1 dB (boxcar de 25 m); as datas da eq. 28 não reproduzem as da gleba (máximo de R_pol +13 a +25 dias; colheita detectada em poucos pixels; com boxcar de 50 m a colheita melhora, r = 0,96, mas o viés do VH sobe para 0,3 dB).
+
+As datas do radar não acrescentam ao classificador (`10_radar_sem_datas.py`, binário, 6 safras): S2 0,825 / 0,760; S2 + compósitos do radar 0,861 / 0,816; S2 + compósitos + datas 0,864 / 0,814.
+
+**Decisão:** o modelo do mapa com radar usa só os compósitos (boxcar de 25 m). A data de colheita pelo radar fica como produto de fenologia, a refazer por segmento (SNIC), como no plano.
+
+### Mapa piloto de 2019
+
+`05_classificacao/08_mapa_piloto.py`: XGBoost binário S2 só óptico, janela municipal, treino com as glebas de 2017–2025 + fundo, **sem as dobras espaciais dos blocos-piloto** (0 e 4); 26.640 amostras. Exportado para `TRIGO/piloto/p_trigo_s2_2019_<bloco>` (10 m; ~20 min por bloco de 50 km). Figuras: `docs/figuras/fig20_mapa_piloto_2019_*.png`.
+
+Avaliação com **todas** as glebas aptas do SICOR dos blocos (`09_avaliar_piloto.py`; gleba = trigo se a média de p ≥ 50):
+
+| Bloco | Glebas | Trigo | F1 | Precisão | Revocação |
+|---|---|---|---|---|---|
+| 98_164 (RS) | 1.232 | 1.139 | 0,973 | 0,995 | 0,951 |
+| 101_169 (PR) | 1.988 | 945 | 0,928 | 0,933 | 0,923 |
+| Total | 3.220 | 2.084 | **0,952** | 0,966 | 0,938 |
+
+- 98,9% da área das glebas está dentro da máscara agrícola; nenhuma gleba ficou sem probabilidade.
+- p mediano: trigo 86, milho safrinha 1, canola 1, aveia 48. 41% das 22 glebas de aveia são mapeadas como trigo.
+- O F1 é maior que o da amostra (0,76–0,81) porque os blocos têm 65% de trigo e quase nenhuma aveia ou cevada; não é comparável ao F1 balanceado e não substitui a validação por amostra de referência (etapa x).
+
+**Próximos passos:** (1) modelo com radar no mapa (S2 + compósitos do radar) e piloto em um bloco com cevada e aveia (Guarapuava / Campos Gerais); (2) calibração da probabilidade (isotônica nos blocos de validação) e escolha do limiar; (3) exportação por bloco de 50 km para o domínio S1 em 2019 e comparação da área com a PAM.

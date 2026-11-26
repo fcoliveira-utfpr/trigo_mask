@@ -14,7 +14,10 @@ por fase alinhados à emergência (03_separabilidade/01_jm_por_fase.compositos):
 
 Nomes das bandas: "<índice>__<fase>" e os de FEN_OPT (o GEE não aceita "|" em nomes de banda).
 
-Uso como módulo: variaveis(ano, regiao, sensor="s2" | "landsat") -> ee.Image
+Sentinel-1 (radar=True): órbita dominante por pixel, média diária, boxcar espacial (padrão 5 × 5) para
+aproximar a média da gleba; compósitos de VV, VH, Rpol e RVI nas 6 fases e datas da eq. 28.
+
+Uso como módulo: variaveis(ano, regiao, sensor="s2" | "landsat", plantio_doy=..., radar=False) -> ee.Image
 """
 
 from __future__ import annotations
@@ -157,8 +160,9 @@ def imagem_plantio(fc_clima: ee.FeatureCollection) -> ee.Image:
 
 
 def variaveis(ano: int, regiao, sensor: str = "s2", sensores_landsat: list[str] | None = None,
-              plantio_doy: ee.Image | None = None) -> ee.Image:
-    """plantio_doy: imagem do dia do ano do plantio climatológico (imagem_plantio); None = janela fixa."""
+              plantio_doy: ee.Image | None = None, radar: bool = False, raio_boxcar_m: float = 25) -> ee.Image:
+    """plantio_doy: imagem do dia do ano do plantio climatológico (imagem_plantio); None = janela fixa.
+    radar: acrescenta as variáveis do Sentinel-1 (variaveis_radar), sem mascarar o óptico onde faltarem."""
     vars_ = VARS[sensor]
     col = indices_s2(regiao, ano) if sensor == "s2" else indices_landsat(regiao, ano, sensores_landsat)
     suav, n_validos = series_suavizadas(col, vars_, ano)
@@ -218,9 +222,95 @@ def variaveis(ano: int, regiao, sensor: str = "s2", sensores_landsat: list[str] 
             s = arr[v].multiply(m).arrayReduce(ee.Reducer.sum(), [0]).arrayGet([0])
             comp.append(s.divide(cnt).updateMask(cnt.gt(0)).rename(nome_banda(v, fase)))
     # pixels sem fenologia (emergência não detectada ou < 4 intervalos válidos) ficam mascarados
-    return (ee.Image.cat(comp + [fen]).updateMask(ke.mask()).updateMask(n_validos.gte(4))
-            .addBands(n_validos.rename("n_intervalos_validos")).toFloat())
+    out = (ee.Image.cat(comp + [fen]).updateMask(ke.mask()).updateMask(n_validos.gte(4))
+           .addBands(n_validos.rename("n_intervalos_validos")).toFloat())
+    if radar:
+        out = out.addBands(variaveis_radar(ano, regiao, t_e, plantio_doy, raio_boxcar_m).updateMask(ke.mask()))
+    return out
 
 
 def nomes_variaveis(sensor: str) -> list[str]:
     return [nome_banda(v, f) for v in VARS[sensor] for f in FASES] + FEN_OPT
+
+
+# ------------------------------------------------------------------ Sentinel-1 por pixel
+RADAR = ["VV", "VH", "Rpol", "RVI"]
+FEN_RAD = ["t_colheita_radar_dae", "t_Rpol_max_dae"]
+KAPPA = 2.0  # eq. 28, dB
+
+
+def serie_s1(ano: int, regiao, raio_boxcar_m: float = 25) -> ee.ImageCollection:
+    """Uma imagem por dia e órbita relativa (VV_lin, VH_lin e t = dias desde 1/mar), só da órbita dominante
+    do pixel (a de mais aquisições válidas na safra), como a série da gleba em 02_analise_series_piloto.
+    raio_boxcar_m: média espacial (linear) para aproximar a média da gleba e reduzir o speckle; 0 = sem filtro.
+    """
+    col = s2mod.colecao_s1(regiao, f"{ano}-03-01", f"{ano + 1}-01-15")
+    marco = ee.Date(f"{ano}-03-01")
+
+    def prep(img):
+        d = ee.Date(ee.String(img.get("data")).slice(0, 10))
+        lin = img.select(["VV_lin", "VH_lin"])
+        if raio_boxcar_m:
+            lin = lin.focalMean(raio_boxcar_m, "square", "meters")
+        t = ee.Image.constant(d.difference(marco, "day")).toFloat().rename("t")
+        return lin.addBands(t.updateMask(lin.select(0).mask())).set({"dia": d.format("YYYY-MM-dd"),
+                                                                       "orbita": img.get("orbita")})
+
+    col = col.map(prep)
+    orbitas = col.aggregate_array("orbita").distinct().getInfo()
+    contagens = ee.Image.cat([col.filter(ee.Filter.eq("orbita", o)).select("t").count().unmask(0).rename(f"o{o}")
+                              for o in orbitas])
+    dominante = ee.Image.constant(orbitas).toFloat().toArray().arrayGet(
+        contagens.toArray().arrayArgmax().arrayGet([0])).rename("orbita_dominante")
+    pares = col.aggregate_array("dia").zip(col.aggregate_array("orbita")).distinct().getInfo()
+    diarias = []
+    for dia, o in sorted(pares):
+        im = col.filter(ee.Filter.And(ee.Filter.eq("dia", dia), ee.Filter.eq("orbita", o))).mean()
+        diarias.append(im.updateMask(dominante.eq(o)))
+    return ee.ImageCollection(diarias)
+
+
+def variaveis_radar(ano: int, regiao, t_e: ee.Image, plantio_doy: ee.Image | None,
+                    raio_boxcar_m: float = 25) -> ee.Image:
+    """Compósitos do radar nas 6 fases (dias após a emergência t_e, em dias desde 1/mar) e as datas da
+    eq. 28 em dias após a emergência. Mediana móvel de 3 com pontas = valor da ponta (no pandas, média de 2)."""
+    A = serie_s1(ano, regiao, raio_boxcar_m).select(["VV_lin", "VH_lin", "t"]).toArray()   # [N, 3]
+    vv, vh, t = (A.arraySlice(1, i, i + 1).arrayProject([0]) for i in range(3))
+    dae = t.subtract(t_e)
+    um = ee.Image(1)
+    comp = []
+    for fase, (a, b) in FASES.items():
+        m = dae.gte(a).multiply(dae.lt(b))
+        cnt = m.arrayReduce(ee.Reducer.sum(), [0]).arrayGet([0])
+        mvv = vv.multiply(m).arrayReduce(ee.Reducer.sum(), [0]).arrayGet([0]).divide(cnt)
+        mvh = vh.multiply(m).arrayReduce(ee.Reducer.sum(), [0]).arrayGet([0]).divide(cnt)
+        vv_db, vh_db = mvv.log10().multiply(10), mvh.log10().multiply(10)
+        bandas = [vv_db, vh_db, vh_db.subtract(vv_db), mvh.multiply(4).divide(mvv.add(mvh))]
+        comp += [x.updateMask(cnt.gt(0)).rename(nome_banda(v, fase)) for x, v in zip(bandas, RADAR)]
+
+    # eq. 28: série a partir do plantio climatológico (ou 1/abr)
+    inicio = plantio_doy.subtract(grade(ano)[0].dayofyear) if plantio_doy is not None else ee.Image(31)
+    sel = t.gte(inicio)
+    rp = vh.divide(vv).log10().multiply(10).arrayMask(sel)
+    ts = t.arrayMask(sel)
+    n = rp.arrayLength(0)
+    ant = rp.arraySlice(0, 0, 1).arrayCat(rp.arraySlice(0, 0, -1), 0)
+    prox = rp.arraySlice(0, 1).arrayCat(rp.arraySlice(0, -1), 0)
+    med = ant.min(rp).max(ant.max(rp).min(prox))           # mediana de 3
+    k_max = med.arrayArgmax().arrayGet([0])
+    t_max = ts.arrayGet(k_max)
+    idx = rp.multiply(0).add(1).arrayAccum(0, ee.Reducer.sum()).subtract(1)
+    v_ant, v_k, v_prox = rp.arraySlice(0, 0, -2), rp.arraySlice(0, 1, -1), rp.arraySlice(0, 2)
+    k_mid = idx.arraySlice(0, 1, -1)
+    cond = v_k.subtract(v_ant).lte(-KAPPA).multiply(v_prox.subtract(v_ant).lte(-KAPPA)).multiply(k_mid.gt(k_max))
+    grande = 1e6
+    k_c = k_mid.multiply(cond).add(um.subtract(cond).multiply(grande)).arrayReduce(ee.Reducer.min(), [0]).arrayGet([0])
+    t_c = ts.arrayGet(k_c.min(n.subtract(1)).max(0).toInt()).updateMask(k_c.lt(grande))
+    ok = n.gte(4)
+    fen = ee.Image.cat([t_c.subtract(t_e).updateMask(ok).rename("t_colheita_radar_dae"),
+                        t_max.subtract(t_e).updateMask(ok).rename("t_Rpol_max_dae")])
+    return ee.Image.cat(comp + [fen]).toFloat()
+
+
+def nomes_radar() -> list[str]:
+    return [nome_banda(v, f) for v in RADAR for f in FASES] + FEN_RAD
