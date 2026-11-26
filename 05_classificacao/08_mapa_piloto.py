@@ -1,0 +1,126 @@
+"""Mapa piloto por pixel (Sentinel-2 só óptico): probabilidade de trigo em blocos de 50 km de uma safra.
+
+Modelo: XGBoost binário trigo × demais (C1c; 300 árvores, profundidade 6, taxa 0,1; pesos balanceados),
+variáveis com a janela da climatologia municipal, faltantes = −999. Treino: glebas do SICOR de todas as
+safras (2017–2025) + pixels de fundo do MapBiomas (07_amostras_fundo.py), EXCETO os da dobra espacial dos
+blocos-piloto (mesma atribuição de dobras do C1), para que a avaliação seja fora do treino.
+
+No GEE: variáveis por pixel (05_variaveis_pixel.py) -> árvores convertidas (06_xgb_gee.py) ->
+probabilidade; máscara agrícola do MapBiomas (lavoura temporária 39/40/41/62 + mosaico 21 em t−1..t+1).
+
+Exporta para projects/mapbiomas-brazil/assets/TRIGO/piloto/ a imagem com as bandas
+  p_trigo (0–100, uint8), mascara_agricola, t_emergencia_doy, t_pico_doy, t_maturacao_doy.
+
+Uso:
+  python 05_classificacao/08_mapa_piloto.py --ano 2019 --blocos 100_168 [--blocos ...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+from pathlib import Path
+
+import ee
+import numpy as np
+import pandas as pd
+from sklearn.utils.class_weight import compute_sample_weight
+from xgboost import XGBClassifier
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+def _mod(nome: str, rel: str):
+    s = importlib.util.spec_from_file_location(nome, RAIZ / rel)
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
+jf = _mod("jf", "05_classificacao/05_c1_janela_fixa.py")
+xg = _mod("xg", "05_classificacao/06_xgb_gee.py")
+vp = _mod("vp", "02_gee_compositos/05_variaveis_pixel.py")
+c1 = jf.c1
+
+PASTA = "projects/mapbiomas-brazil/assets/TRIGO/piloto"
+CLIMA = "projects/mapbiomas-brazil/assets/TRIGO/climatologia_plantio_municipio"
+COBERTURA = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
+MASCARA_CLASSES = [39, 40, 41, 62, 21]
+ALBERS = "+proj=aea +lat_0=-12 +lon_0=-54 +lat_1=-2 +lat_2=-22 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +units=m +no_defs"
+
+
+def tabela_treino(anos: list[int]) -> tuple[pd.DataFrame, list[str]]:
+    cols = [f"{v}|{f}" for v in c1.rf_mod.OPTICO for f in c1.rf_mod.FASES] + c1.FEN_OPT
+    partes = []
+    for a in anos:
+        g = c1.carregar(a, jf.metricas_municipais(a))[["classe", "bloco_50km", "ano"] + cols]
+        arq = c1.SERIES / f"{a}_S1" / "fundo_s2.parquet"
+        if arq.exists():
+            f = pd.read_parquet(arq).assign(ano=a)[["classe", "bloco_50km", "ano"] + cols]
+            g = pd.concat([g, f], ignore_index=True)
+        partes.append(g)
+    w = pd.concat(partes, ignore_index=True)
+    w["dobra"] = w["bloco_50km"].map(c1.dobra_do_bloco)
+    return w, cols
+
+
+def mascara_agricola(ano: int) -> ee.Image:
+    cov = ee.Image(COBERTURA)
+    anos = [a for a in (ano - 1, ano, ano + 1) if a <= 2024] or [2024]
+    ims = [cov.select(f"classification_{a}").remap(MASCARA_CLASSES, [1] * len(MASCARA_CLASSES), 0) for a in anos]
+    return ee.ImageCollection(ims).max().rename("mascara_agricola")
+
+
+def regiao_bloco(bloco: str) -> ee.Geometry:
+    bx, by = map(int, bloco.split("_"))
+    import geopandas as gpd
+    from shapely.geometry import box
+    g = gpd.GeoSeries([box(bx * 50000, by * 50000, (bx + 1) * 50000, (by + 1) * 50000)], crs=ALBERS).to_crs(4326)
+    return ee.Geometry.Polygon(list(g.iloc[0].exterior.coords))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ano", type=int, default=2019)
+    ap.add_argument("--blocos", nargs="+", required=True)
+    args = ap.parse_args()
+    ee.Initialize(project="mapbiomas-brazil")
+    try:
+        ee.data.getAsset(PASTA)
+    except ee.EEException:
+        ee.data.createAsset({"type": "FOLDER"}, PASTA)
+
+    w, cols = tabela_treino(jf.ANOS_S2)
+    dobras = {c1.dobra_do_bloco(b) for b in args.blocos}
+    tr = w[~w["dobra"].isin(dobras)]
+    print(f"treino: {len(tr)} amostras ({(tr['classe'] == 'trigo').sum()} trigo); dobras fora: {sorted(dobras)}")
+    X = tr[cols].fillna(xg.FALTANTE).astype("float32").to_numpy()
+    y = tr["classe"].eq("trigo").astype(int).to_numpy()
+    m = XGBClassifier(n_estimators=300, max_depth=6, learning_rate=0.1, subsample=0.8, colsample_bytree=0.6,
+                      tree_method="hist", n_jobs=4, random_state=42)
+    m.fit(X, y, sample_weight=compute_sample_weight("balanced", y))
+    nomes = [c.replace("|", "__") for c in cols]
+    arv, base = xg.arvores_gee(m, nomes), xg.base_margin(m)
+    m.save_model(c1.SAIDA / f"piloto_{args.ano}_xgb.json")
+
+    plantio = vp.imagem_plantio(ee.FeatureCollection(CLIMA))
+    for bloco in args.blocos:
+        reg = regiao_bloco(bloco)
+        var = vp.variaveis(args.ano, reg, "s2", plantio_doy=plantio)
+        p = xg.probabilidade(var, arv, base, nomes)
+        masc = mascara_agricola(args.ano)
+        img = (p.multiply(100).round().toUint8().updateMask(masc)
+               .addBands(masc.toUint8())
+               .addBands(var.select(["t_emergencia_doy", "t_pico_doy", "t_maturacao_doy"]).toInt16())
+               .set({"ano": args.ano, "bloco_50km": bloco, "modelo": "C1c binario S2 so optico, janela municipal",
+                     "dobras_fora_do_treino": ",".join(map(str, sorted(dobras)))}))
+        asset = f"{PASTA}/p_trigo_s2_{args.ano}_{bloco}"
+        t = ee.batch.Export.image.toAsset(image=img, description=f"trigo_piloto_{args.ano}_{bloco}",
+                                          assetId=asset, region=reg, scale=10, crs="EPSG:4326",
+                                          maxPixels=1e10)
+        t.start()
+        print(f"bloco {bloco}: tarefa {t.id} -> {asset}")
+
+
+if __name__ == "__main__":
+    main()

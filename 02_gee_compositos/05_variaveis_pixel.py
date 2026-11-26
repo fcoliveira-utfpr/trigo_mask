@@ -7,7 +7,9 @@ por fase alinhados à emergência (03_separabilidade/01_jm_por_fase.compositos):
   2. grade de 10 dias de 1/mar a 5/jan (32 intervalos), mediana no intervalo;
   3. interpolação linear entre intervalos válidos (em arrays), extrapolação constante nas pontas,\n     mínimo de 4 válidos;
   4. Savitzky–Golay (janela 5, ordem 2, modo "interp" do scipy) como operador linear exato (matriz S);
-  5. pico do NDVI entre 1/abr e 30/nov, emergência (eq. 26, p_e = 0,20) e maturação (50% da queda);
+  5. pico do NDVI na janela da climatologia municipal do plantio (plantio − 15 a plantio + 150 dias;
+     mínimo a partir de plantio − 30 dias) ou, sem climatologia, entre 1/abr e 30/nov; emergência
+     (eq. 26, p_e = 0,20) e maturação (50% da queda);
   6. média de cada índice nas 6 fases em dias após a emergência + datas fenológicas.
 
 Nomes das bandas: "<índice>__<fase>" e os de FEN_OPT (o GEE não aceita "|" em nomes de banda).
@@ -149,15 +151,29 @@ def series_suavizadas(col: ee.ImageCollection, vars_: list[str], ano: int) -> tu
 
 
 # ------------------------------------------------------------------ fenologia e compósitos
-def variaveis(ano: int, regiao, sensor: str = "s2", sensores_landsat: list[str] | None = None) -> ee.Image:
+def imagem_plantio(fc_clima: ee.FeatureCollection) -> ee.Image:
+    """Dia do ano do plantio climatológico (propriedade "doy_plantio" dos municípios) como imagem."""
+    return fc_clima.reduceToImage(["doy_plantio"], ee.Reducer.first()).rename("doy_plantio")
+
+
+def variaveis(ano: int, regiao, sensor: str = "s2", sensores_landsat: list[str] | None = None,
+              plantio_doy: ee.Image | None = None) -> ee.Image:
+    """plantio_doy: imagem do dia do ano do plantio climatológico (imagem_plantio); None = janela fixa."""
     vars_ = VARS[sensor]
     col = indices_s2(regiao, ano) if sensor == "s2" else indices_landsat(regiao, ano, sensores_landsat)
     suav, n_validos = series_suavizadas(col, vars_, ano)
     g = grade(ano)
     n = len(g)
     idx = ee.Image(ee.Array(list(range(n)), ee.PixelType.float()))
-    inv = [1.0 if pd.Timestamp(f"{ano}-04-01") <= d <= pd.Timestamp(f"{ano}-11-30") else 0.0 for d in g]
-    inv = ee.Image(ee.Array(inv, ee.PixelType.float()))
+    dias = idx.multiply(PASSO)                       # início de cada intervalo, em dias desde 1/mar
+    if plantio_doy is None:
+        inv = [1.0 if pd.Timestamp(f"{ano}-04-01") <= d <= pd.Timestamp(f"{ano}-11-30") else 0.0 for d in g]
+        inv = ee.Image(ee.Array(inv, ee.PixelType.float()))
+        ini_min = ee.Image(-1e3)
+    else:
+        p = plantio_doy.subtract(g[0].dayofyear)       # dias desde 1/mar
+        inv = dias.gte(p.subtract(15)).multiply(dias.lte(p.add(150)))
+        ini_min = p.subtract(30)
 
     arr = {v: suav.arraySlice(1, i, i + 1).arrayProject([0]) for i, v in enumerate(vars_)}
     ndvi = arr["NDVI"]
@@ -165,9 +181,10 @@ def variaveis(ano: int, regiao, sensor: str = "s2", sensores_landsat: list[str] 
     k_max = cand.arrayArgmax().arrayGet([0])
     x_max = ndvi.arrayGet(k_max)
     antes = idx.lte(k_max)
+    antes_min = antes.multiply(dias.gte(ini_min))   # mínimo pré-pico a partir de plantio − 30 dias
     depois = idx.gte(k_max)
     grande = 1e3
-    x_min_pre = ndvi.add(ee.Image(1).subtract(antes).multiply(grande)).arrayReduce(ee.Reducer.min(), [0]).arrayGet([0])
+    x_min_pre = ndvi.add(ee.Image(1).subtract(antes_min).multiply(grande)).arrayReduce(ee.Reducer.min(), [0]).arrayGet([0])
     x_min_pos = ndvi.add(ee.Image(1).subtract(depois).multiply(grande)).arrayReduce(ee.Reducer.min(), [0]).arrayGet([0])
     lim_e = x_min_pre.add(x_max.subtract(x_min_pre).multiply(P_E))
     lim_m = x_min_pos.add(x_max.subtract(x_min_pos).multiply(0.5))
