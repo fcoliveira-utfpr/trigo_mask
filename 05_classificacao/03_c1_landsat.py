@@ -78,14 +78,15 @@ def indices_landsat(ls: pd.DataFrame, sensores: set[str] | None = None, harmoniz
     return ls
 
 
-def tabela_ano(ano: int, sensores: set[str] | None, harmonizar: bool = False) -> pd.DataFrame:
+def tabela_ano(ano: int, sensores: set[str] | None, harmonizar: bool = False,
+               janela_fixa: bool = False, plantio_janela: dict | None = None) -> pd.DataFrame:
     """Tabela por gleba. Rótulos filtrados pela coerência do Sentinel-2/Sentinel-1 quando existe
     (2017+); nas safras sem Sentinel-2 (2016), pela coerência óptica da série Landsat completa."""
     d = SERIES / f"{ano}_S1"
     amostra = pd.read_parquet(d / "amostra.parquet")
     ls = indices_landsat(pd.read_parquet(d / "landsat.parquet"), sensores, harmonizar)
-    m, c = an.metricas(amostra, ls, VAZIO_S1, ano, VARS_LS)
-    if sensores is None and not harmonizar:
+    m, c = an.metricas(amostra, ls, VAZIO_S1, ano, VARS_LS, janela_fixa, plantio_janela)
+    if sensores is None and not harmonizar and not janela_fixa and plantio_janela is None:
         m.to_parquet(d / "metricas_landsat.parquet", index=False)
     if (d / "metricas_glebas.parquet").exists():
         rot = pd.read_parquet(d / "metricas_glebas.parquet", columns=["gid", "coerente"])

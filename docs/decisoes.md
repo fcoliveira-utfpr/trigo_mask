@@ -243,3 +243,39 @@ Modelo de produção (2016–2025, safra+blocos): 0,722 sem harmonização e 0,7
 2. **Densidade do treino igual à da safra-alvo:** nas safras com duas plataformas (2000–2011, L5+L7; 2013–2016, L7+L8), treino com a série completa; em 2012 (só L7 SLC-off), treino com a série de uma plataforma (só L8 ou só L7 em cada safra de treino).
 3. Classificador da retroação: XGBoost C1c só Landsat treinado com 2016–2025. F1 esperado: ~0,72 com duas plataformas e ~0,70 com uma.
 4. O TM (Landsat 5) não pôde ser testado com rótulos (não há glebas antes de 2015). Verificação pendente sem rótulos: comparar, em 2000–2011, os índices e as datas fenológicas do L5 e do L7 nas mesmas glebas e em datas próximas, e a coerência dos mapas retroativos com a PAM por UF (passo 7 da §12.2).
+
+## Do C1 por gleba ao mapa por pixel: janela da fenologia, máscara e classificador no GEE
+
+### Janela da fenologia sem o SICOR
+
+As variáveis do C1 usavam a busca do pico do NDVI ancorada no plantio previsto **da própria gleba** (SICOR), informação que não existe no pixel nem na retroação. Foram comparadas três janelas (`05_classificacao/05_c1_janela_fixa.py`; mesmos rótulos, XGBoost C1c):
+
+| F1 do trigo (blocos / safra+blocos) | Ancorada na gleba | Fixa (1/abr–30/nov) | Climatologia municipal |
+|---|---|---|---|
+| S2 + radar (6 safras) | 0,871 / 0,813 | 0,841 / 0,784 | **0,868 / 0,810** |
+| S2 só óptico (9 safras) | 0,809 / 0,767 | 0,775 / 0,735 | **0,802 / 0,759** |
+| Landsat (10 safras) | 0,756 / 0,722 | 0,707 / 0,683 | **0,744 / 0,714** |
+
+- A janela fixa perde de 0,03 a 0,05: parte do desempenho vinha da data de plantio da gleba.
+- A **climatologia municipal do plantio do trigo** (`01_sicor_glebas/04_climatologia_plantio.py`: mediana do meio da janela de plantio prevista das 307 mil glebas de trigo de 2015–2026; 686 municípios com ≥ 20 glebas; os demais pela mediana ponderada dos 5 municípios vizinhos) recupera quase tudo (−0,003 a −0,012). A mediana municipal varia ~6,5 dias entre safras, e a dispersão dentro do município é de ~13 dias (IQR).
+
+**Decisão:** a fenologia do mapa (e do treino) usa a janela ancorada na climatologia municipal (pico de plantio − 15 a plantio + 150 dias; mínimo a partir de plantio − 30 dias; colheita pelo radar procurada após o plantio climatológico). O treino passa a usar as mesmas variáveis. Na retroação, a climatologia de 2015–2026 é aplicada a 2000–2016; o risco de mudança do calendário é avaliado pela comparação com a PAM.
+
+### Máscara agrícola (MapBiomas Coleção 10, 1985–2024)
+
+Glebas do SICOR (ponto interior; ~200 por classe) dentro de cada definição:
+
+| Definição | Trigo 2019 | Trigo 2024 | Aveia 2024 | Irrigada 2024 |
+|---|---|---|---|---|
+| Lavoura temporária (39, 40, 41, 62) no ano | 0,968 | 0,819 | 0,833 | 0,603 |
+| Idem, união de t−1 a t+1 | 0,968 | 0,819 | 0,833 | 0,603 |
+| Lavoura temporária + mosaico de usos (21), t−1 a t+1 | **0,989** | **0,941** | 0,929 | 0,972 |
+
+**Decisão:** máscara = lavoura temporária ou mosaico de usos em t−1, t ou t+1 (2025: 2023–2024). Como o mosaico inclui pastagem e vegetação, o treino do mapa precisa das classes de fundo do §6 (pastagem, vegetação natural, pousio de inverno), amostradas no MapBiomas.
+
+### Variáveis por pixel e classificador no GEE
+
+- `02_gee_compositos/05_variaveis_pixel.py`: mesma cadeia das glebas, por pixel, com arrays (grade de 10 dias, interpolação linear, Savitzky–Golay como operador linear exato do scipy, pico, emergência, maturação e 6 fases). Validação (`06_validar_variaveis_pixel.py`, bloco 100_168, 2019, 30 glebas): média por gleba das variáveis por pixel contra as variáveis por gleba: diferença mediana ~0 nos compósitos (absoluta de 0,003 a 0,03) e de −0,5 a −1,7 dia nas datas (absoluta ~9 dias, menos que um intervalo da grade).
+- `05_classificacao/06_xgb_gee.py`: XGBoost binário (trigo × demais) convertido para `ee.Classifier.decisionTreeEnsemble` (modo REGRESSION devolve a média das folhas; margem = base + n_árvores · média). Teste em 300 glebas: diferença máxima de margem 5 × 10⁻⁶ e nenhuma troca de classe. 300 árvores = 1,1 MB de texto. Faltantes substituídos por −999 no treino e na imagem.
+
+**Próximos passos:** (1) janela municipal no `05_variaveis_pixel.py` (raster da climatologia como asset); (2) modelo binário × multiclasse agregado; (3) classes de fundo do MapBiomas; (4) mapa piloto de 2019 (S2 só óptico) e avaliação por pixel nas glebas fora do treino; (5) variáveis do Sentinel-1 por pixel.

@@ -123,8 +123,16 @@ def colheita_radar(s: pd.DataFrame, t_inicio: pd.Timestamp) -> tuple[pd.Timestam
 
 # ------------------------------------------------------------------ métricas por gleba
 def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int,
-             vars_s2: tuple[str, ...] = ("NDVI", "EVI", "NDPI", "PSRI", "LSWI", "NDRE")) -> tuple[pd.DataFrame, dict]:
-    """Métricas por gleba. `s2` é a série óptica (Sentinel-2 ou Landsat) com as colunas de `vars_s2`."""
+             vars_s2: tuple[str, ...] = ("NDVI", "EVI", "NDPI", "PSRI", "LSWI", "NDRE"),
+             janela_fixa: bool = False, plantio_janela: dict | None = None) -> tuple[pd.DataFrame, dict]:
+    """Métricas por gleba. `s2` é a série óptica (Sentinel-2 ou Landsat) com as colunas de `vars_s2`.
+
+    janela_fixa: fenologia sem o plantio previsto do SICOR (busca do pico de 1/abr a 30/nov, mínimo
+    a partir de 1/mar; colheita pelo radar procurada após a emergência), reproduzível por pixel e na
+    retroação. A coerência (eq. 8) continua usando o plantio previsto, porque é curadoria dos rótulos.
+    plantio_janela: {gid: data} que substitui o plantio previsto só na janela da fenologia e no início
+    da busca da colheita pelo radar (ex.: climatologia municipal do plantio).
+    """
     g = grade(pd.Timestamp(f"{ano}-03-01"), pd.Timestamp(f"{ano + 1}-01-10"))
     s2g, s1g = dict(tuple(s2.groupby("gid"))), dict(tuple(s1.groupby("gid")))
     vars_s2 = list(vars_s2)
@@ -139,6 +147,7 @@ def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int
         for v in vars_s2:
             curvas[v][gid] = serie_regular(d2, v, g)
         ndvi = curvas["NDVI"][gid]
+        p_jan = plantio_janela.get(gid, pd.NaT) if plantio_janela is not None else plantio
         lin = {"gid": gid, "t_ref": t_ref, "plantio_previsto": plantio}
 
         # observações ópticas válidas
@@ -152,9 +161,9 @@ def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int
         if np.isfinite(ndvi).sum() >= 4:
             # ciclo de inverno ancorado no plantio previsto da gleba, para não capturar o fim da
             # cultura de verão (sem data: abril a novembro)
-            if pd.notna(plantio):
-                ini_j, fim_j = plantio - pd.Timedelta(days=JANELA_PRE), plantio + pd.Timedelta(days=JANELA_POS)
-                ini_min = plantio - pd.Timedelta(days=30)
+            if pd.notna(p_jan) and not janela_fixa:
+                ini_j, fim_j = p_jan - pd.Timedelta(days=JANELA_PRE), p_jan + pd.Timedelta(days=JANELA_POS)
+                ini_min = p_jan - pd.Timedelta(days=30)
             else:
                 ini_j, fim_j = pd.Timestamp(f"{ano}-04-01"), pd.Timestamp(f"{ano}-11-30")
                 ini_min = pd.Timestamp(f"{ano}-03-01")
@@ -176,8 +185,13 @@ def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int
 
         # radar
         d1 = s1g.get(gid)
-        if d1 is not None and pd.notna(plantio):
-            t_rmax, t_c = colheita_radar(d1, plantio)
+        inicio_radar = p_jan
+        if janela_fixa:
+            inicio_radar = lin.get("t_emergencia", pd.NaT)
+            if pd.isna(inicio_radar):
+                inicio_radar = pd.Timestamp(f"{ano}-04-01")
+        if d1 is not None and pd.notna(inicio_radar):
+            t_rmax, t_c = colheita_radar(d1, inicio_radar)
             lin.update(t_Rpol_max=t_rmax, t_colheita_radar=t_c, n_s1=len(d1),
                        passagem_s1=d1["passagem"].iloc[0], orbita_s1=d1["orbita"].iloc[0])
         linhas.append(lin)

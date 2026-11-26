@@ -53,9 +53,11 @@ SEMENTE = 42
 PROCESSOS = 4  # paralelismo por dobra; cada modelo usa 1 thread (o XGBoost multithread é mais lento no macOS)
 
 
-def carregar(ano: int) -> pd.DataFrame:
+def carregar(ano: int, m: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Tabela por gleba. `m`: métricas alternativas (ex.: fenologia com janela fixa); padrão, as do script 02."""
     d = SERIES / f"{ano}_S1"
-    m = pd.read_parquet(d / "metricas_glebas.parquet")
+    if m is None:
+        m = pd.read_parquet(d / "metricas_glebas.parquet")
     m = m[m["t_emergencia"].notna() & (~m["classe"].isin(INVERNO) | m["coerente"]) & m["classe"].isin(CLASSES)]
     reg = pd.read_parquet(d / "series_regulares_s2.parquet")
     s1 = pd.read_parquet(d / "s1_preparado.parquet")
