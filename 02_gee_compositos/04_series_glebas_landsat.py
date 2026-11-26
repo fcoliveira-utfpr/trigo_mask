@@ -10,7 +10,8 @@ Landsat Coleção 2, nível 2, Tier 1 (LT05, LE07, LC08, LC09):
   sombra (4) e neve (5); QA_RADSAT = 0. `frac_valida` = fração de pixels válidos na gleba
   (inclui as faixas sem dados do Landsat 7 SLC-off).
 
-Entrada:  dados/intermediarios/series/<ano>_<estrato>/amostra.parquet (gerada pelo script 01)
+Entrada:  dados/intermediarios/series/<ano>_<estrato>/amostra.parquet (gerada pelo script 01; criada aqui
+          com a mesma amostragem nas safras sem Sentinel-2, como 2016)
 Saída:    dados/intermediarios/series/<ano>_<estrato>/landsat.parquet (+ cache em lotes/ls_*.parquet)
 
 Uso:
@@ -90,7 +91,14 @@ def anos_arg(txt: str) -> list[int]:
 
 def rodar_ano(ano: int, estrato: str, workers: int, max_lotes: int | None) -> None:
     saida = RAIZ / "dados" / "intermediarios" / "series" / f"{ano}_{estrato}"
-    amostra = gpd.read_parquet(saida / "amostra.parquet")
+    arq_amostra = saida / "amostra.parquet"
+    if arq_amostra.exists():
+        amostra = gpd.read_parquet(arq_amostra)
+    else:  # safras sem Sentinel-2 (2016): mesma amostragem do script 01
+        saida.mkdir(parents=True, exist_ok=True)
+        amostra = base.amostrar(ano, estrato)
+        amostra.to_parquet(arq_amostra)
+    print(f"{ano}: {len(amostra)} glebas na amostra", flush=True)
     dir_lotes = saida / "lotes"
     dir_lotes.mkdir(parents=True, exist_ok=True)
     inicio, fim = f"{ano}-03-01", f"{ano + 1}-01-15"

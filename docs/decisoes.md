@@ -210,3 +210,36 @@ F1 do trigo, mesmas 26.635 glebas (todas as safras):
 1. Classificador da retroação: **XGBoost (C1c) só Landsat**, treinado com as 9 safras (2017–2025) e com as mesmas variáveis (6 fases alinhadas à emergência + datas fenológicas). O RF segue como comparação.
 2. Risco principal ainda não medido: o treino tem só ETM+ e OLI, e a retroação de 2000–2011 usa sobretudo o TM (Landsat 5). Próximo passo (E1/E5): (a) treinar só com OLI e testar só com ETM+ nas mesmas glebas de 2017–2021, para medir a transferência entre sensores; (b) repetir com a harmonização de Roy et al. (2016) entre ETM+ e OLI; (c) extrair as glebas de 2013–2016 do SICOR (L7+L8) para ampliar o treino e aproximar as safras-alvo.
 3. Mapas de 2017–2025 continuam com o Sentinel-2 (C1c, com radar onde houver); o Landsat entra só na retroação e no E1.
+
+## Transferência entre sensores (OLI × ETM+) e safra 2016
+
+Scripts `05_classificacao/04_transferencia_sensores.py` (XGBoost C1c, safra+blocos com tabelas diferentes no treino e no teste) e `02_gee_compositos/04_series_glebas_landsat.py --anos 2016`.
+
+- **Glebas do SICOR antes de 2017:** os arquivos começam em 2015 (e não em 2013) e quase não têm glebas aptas no S1: 2015 tem 1 de trigo e 2016 tem 260 (amostra de 745 glebas, das quais 57 de trigo coerentes). 2016 entra como safra de teste anterior ao treino e, no modelo final, como mais uma safra de treino; não amplia o treino de forma relevante.
+- Em 2016 os rótulos são filtrados pela coerência óptica da própria série Landsat (eq. 8), porque não há Sentinel-2.
+
+F1 do trigo, mesmas 14.375 glebas de 2016–2021, cada safra fora do treino:
+
+| | Treino → teste | F1 |
+|---|---|---|
+| A | OLI → OLI | 0,717 |
+| B | ETM+ → ETM+ | 0,709 |
+| C | OLI → ETM+ | 0,717 |
+| D | OLI → ETM+ harmonizado (Roy et al., 2016) | 0,704 |
+| E | L7+L8+L9 → ETM+ | 0,705 |
+| F | L7+L8+L9 harmonizado → ETM+ harmonizado | 0,696 |
+| G | L7+L8+L9 → L7+L8+L9 | 0,750 |
+| H | idem, harmonizado | 0,749 |
+
+Modelo de produção (2016–2025, safra+blocos): 0,722 sem harmonização e 0,727 com ela. Safra 2016: 0,691 e 0,696 (só 57 glebas de trigo; entre 0,60 e 0,75 conforme o experimento).
+
+- **Não há perda por troca de sensor:** um modelo treinado só com OLI classifica o ETM+ tão bem quanto o próprio OLI (C = A). Os índices normalizados e as datas fenológicas já absorvem a diferença radiométrica.
+- **A harmonização de Roy et al. (2016) não ajuda:** perde de 0,01 a 0,013 nos testes com ETM+ (D × C; F × E) e empata no modelo de produção (+0,005, dentro da variação entre safras). Os interceptos da regressão alteram as razões entre bandas.
+- **O que pesa é a densidade da série:** treinar com a série densa (2 a 3 satélites) e classificar uma série de um só satélite perde ~0,01 (E × C), e uma plataforma isolada perde ~0,03 a 0,04 em relação à série densa (A e B × G).
+- 2016, safra anterior ao período de treino, fica no mesmo nível das safras de 2017–2025 fora do treino (0,69 contra 0,72 em média), sem sinal de queda por distância temporal, mas com amostra pequena.
+
+**Decisões adotadas:**
+1. **Sem harmonização entre sensores** na retroação: reflectância de superfície da Coleção 2 e índices normalizados, como está.
+2. **Densidade do treino igual à da safra-alvo:** nas safras com duas plataformas (2000–2011, L5+L7; 2013–2016, L7+L8), treino com a série completa; em 2012 (só L7 SLC-off), treino com a série de uma plataforma (só L8 ou só L7 em cada safra de treino).
+3. Classificador da retroação: XGBoost C1c só Landsat treinado com 2016–2025. F1 esperado: ~0,72 com duas plataformas e ~0,70 com uma.
+4. O TM (Landsat 5) não pôde ser testado com rótulos (não há glebas antes de 2015). Verificação pendente sem rótulos: comparar, em 2000–2011, os índices e as datas fenológicas do L5 e do L7 nas mesmas glebas e em datas próximas, e a coerência dos mapas retroativos com a PAM por UF (passo 7 da §12.2).

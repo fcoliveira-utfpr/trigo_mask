@@ -50,12 +50,21 @@ FASES = {"estabelecimento": (0, 20), "perfilhamento": (20, 40), "alongamento": (
          "espigamento": (55, 75), "enchimento": (75, 95), "maturacao": (95, 125)}
 CFG = {"RF": {"min_samples_leaf": 2, "max_features": 0.3}, "XGB": {"max_depth": 6, "learning_rate": 0.1}}
 VAZIO_S1 = pd.DataFrame(columns=["gid", "data", "Rpol", "passagem", "orbita"])
+# Roy et al. (2016), tabela 2: regressão OLS ETM+ -> OLI (reflectância de superfície), por banda:
+# OLI = a + b · ETM+. Aplicada também ao TM (Landsat 5), que é radiometricamente próximo do ETM+.
+ROY_A = {"blue": 0.0003, "green": 0.0088, "red": 0.0061, "nir": 0.0412, "swir1": 0.0254, "swir2": 0.0172}
+ROY_B = {"blue": 0.8474, "green": 0.8483, "red": 0.9047, "nir": 0.8462, "swir1": 0.8937, "swir2": 0.9071}
+BANDAS = list(ROY_A)
 
 
-def indices_landsat(ls: pd.DataFrame, sensores: set[str] | None = None) -> pd.DataFrame:
+def indices_landsat(ls: pd.DataFrame, sensores: set[str] | None = None, harmonizar: bool = False) -> pd.DataFrame:
     ls = ls[ls["frac_valida"] >= an.FRAC_VALIDA_MIN].copy()
     if sensores:
         ls = ls[ls["sensor"].isin(sensores)]
+    if harmonizar:  # TM/ETM+ -> OLI; linear, logo vale também para a média da gleba
+        tm_etm = ls["sensor"].isin(["LT05", "LE07"])
+        for bd in BANDAS:
+            ls.loc[tm_etm, bd] = ROY_A[bd] + ROY_B[bd] * ls.loc[tm_etm, bd]
     ls["data"] = pd.to_datetime(ls["data"])
     ls = ls.groupby(["gid", "data"], as_index=False)[["blue", "green", "red", "nir", "swir1", "swir2"]].mean()
     b, r, n, s1, s2 = ls["blue"], ls["red"], ls["nir"], ls["swir1"], ls["swir2"]
@@ -69,15 +78,20 @@ def indices_landsat(ls: pd.DataFrame, sensores: set[str] | None = None) -> pd.Da
     return ls
 
 
-def tabela_ano(ano: int, sensores: set[str] | None) -> pd.DataFrame:
+def tabela_ano(ano: int, sensores: set[str] | None, harmonizar: bool = False) -> pd.DataFrame:
+    """Tabela por gleba. Rótulos filtrados pela coerência do Sentinel-2/Sentinel-1 quando existe
+    (2017+); nas safras sem Sentinel-2 (2016), pela coerência óptica da série Landsat completa."""
     d = SERIES / f"{ano}_S1"
     amostra = pd.read_parquet(d / "amostra.parquet")
-    rot = pd.read_parquet(d / "metricas_glebas.parquet", columns=["gid", "classe", "coerente"])
-    ls = indices_landsat(pd.read_parquet(d / "landsat.parquet"), sensores)
+    ls = indices_landsat(pd.read_parquet(d / "landsat.parquet"), sensores, harmonizar)
     m, c = an.metricas(amostra, ls, VAZIO_S1, ano, VARS_LS)
-    if sensores is None:
+    if sensores is None and not harmonizar:
         m.to_parquet(d / "metricas_landsat.parquet", index=False)
-    m = m.drop(columns="coerente").merge(rot[["gid", "coerente"]], on="gid")
+    if (d / "metricas_glebas.parquet").exists():
+        rot = pd.read_parquet(d / "metricas_glebas.parquet", columns=["gid", "coerente"])
+    else:
+        rot = pd.read_parquet(d / "metricas_landsat.parquet", columns=["gid", "coerente"])
+    m = m.drop(columns="coerente").merge(rot, on="gid")
     m = m[m["t_emergencia"].notna() & (~m["classe"].isin(c1.INVERNO) | m["coerente"]) & m["classe"].isin(c1.CLASSES)]
 
     reg = pd.concat([pd.DataFrame({"gid": gid, "data": c["grade"], **{v: c[v][gid] for v in VARS_LS}})
@@ -112,7 +126,8 @@ def avaliar(w: pd.DataFrame, cols: list[str], nome: str) -> list[pd.DataFrame]:
 
 def main() -> None:
     c1.SAIDA.mkdir(parents=True, exist_ok=True)
-    anos = sorted(int(p.name[:4]) for p in SERIES.glob("*_S1") if (p / "landsat.parquet").exists())
+    anos = sorted(int(p.name[:4]) for p in SERIES.glob("*_S1")
+                  if (p / "landsat.parquet").exists() and (p / "metricas_glebas.parquet").exists())
     print(f"Safras com Landsat: {anos}")
     cols_ls = [f"{v}|{f}" for v in VARS_LS for f in FASES] + c1.FEN_OPT
 
