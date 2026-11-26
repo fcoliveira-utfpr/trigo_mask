@@ -6,8 +6,8 @@ mapeada como trigo se a média de p ≥ 50. Métricas do trigo (F1, precisão, r
 só para as coerentes (eq. 8 não é calculada para glebas fora da amostra; usa-se o filtro de aptidão).
 Também: fração das glebas fora da máscara agrícola e glebas sem fenologia (p mascarado).
 
-Saída: dados/intermediarios/classificacao/piloto_<ano>_avaliacao.csv (uma linha por gleba)
-Uso:   python 05_classificacao/09_avaliar_piloto.py --ano 2019 --blocos 98_164 101_169
+Saída: dados/intermediarios/classificacao/piloto_<versao>_<ano>_<blocos>_avaliacao.csv (uma linha por gleba)
+Uso:   python 05_classificacao/09_avaliar_piloto.py --ano 2019 --blocos 98_164 101_169 [--versao s2|s2r]
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ano", type=int, default=2019)
     ap.add_argument("--blocos", nargs="+", required=True)
+    ap.add_argument("--versao", default="s2", choices=["s2", "s2r"])
     args = ap.parse_args()
     ee.Initialize(project="mapbiomas-brazil")
     rot = gpd.read_parquet(RAIZ / "dados" / "intermediarios" / "sicor" / "rotulos" / f"rotulos_sicor_{args.ano}.parquet")
@@ -57,13 +58,13 @@ def main() -> None:
     rot = rot.drop_duplicates("gid").to_crs(4326)
     partes = []
     for bloco in args.blocos:
-        img = ee.Image(f"{PASTA}/p_trigo_s2_{args.ano}_{bloco}")
+        img = ee.Image(f"{PASTA}/p_trigo_{args.versao}_{args.ano}_{bloco}")
         g = rot[rot["bloco_50km"] == bloco]
         r = reduzir(img, g).merge(g[["gid", "classe", "bloco_50km", "uf_gleba", "area_buffer_ha"]], on="gid")
         partes.append(r)
         print(f"bloco {bloco}: {len(r)} glebas", flush=True)
     d = pd.concat(partes, ignore_index=True)
-    d.to_csv(SAIDA / f"piloto_{args.ano}_avaliacao.csv", index=False)
+    d.to_csv(SAIDA / f"piloto_{args.versao}_{args.ano}_{'_'.join(args.blocos)}_avaliacao.csv", index=False)
 
     print("\nClasses:", d["classe"].value_counts().to_dict())
     print(f"Glebas sem p (fora da máscara ou sem fenologia): {d['p_trigo'].isna().mean():.1%}; "

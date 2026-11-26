@@ -12,7 +12,7 @@ Exporta para projects/mapbiomas-brazil/assets/TRIGO/piloto/ a imagem com as band
   p_trigo (0–100, uint8), mascara_agricola, t_emergencia_doy, t_pico_doy, t_maturacao_doy.
 
 Uso:
-  python 05_classificacao/08_mapa_piloto.py --ano 2019 --blocos 100_168 [--blocos ...]
+  python 05_classificacao/08_mapa_piloto.py --ano 2019 --blocos 98_164 101_169 [--radar]
 """
 
 from __future__ import annotations
@@ -49,12 +49,14 @@ MASCARA_CLASSES = [39, 40, 41, 62, 21]
 ALBERS = "+proj=aea +lat_0=-12 +lon_0=-54 +lat_1=-2 +lat_2=-22 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +units=m +no_defs"
 
 
-def tabela_treino(anos: list[int]) -> tuple[pd.DataFrame, list[str]]:
+def tabela_treino(anos: list[int], radar: bool = False) -> tuple[pd.DataFrame, list[str]]:
     cols = [f"{v}|{f}" for v in c1.rf_mod.OPTICO for f in c1.rf_mod.FASES] + c1.FEN_OPT
+    if radar:  # só os compósitos (as datas da eq. 28 não reproduzem por pixel nem acrescentam)
+        cols += [f"{v}|{f}" for v in c1.rf_mod.RADAR for f in c1.rf_mod.FASES]
     partes = []
     for a in anos:
         g = c1.carregar(a, jf.metricas_municipais(a))[["classe", "bloco_50km", "ano"] + cols]
-        arq = c1.SERIES / f"{a}_S1" / "fundo_s2.parquet"
+        arq = c1.SERIES / f"{a}_S1" / ("fundo_s2_radar.parquet" if radar else "fundo_s2.parquet")
         if arq.exists():
             f = pd.read_parquet(arq).assign(ano=a)[["classe", "bloco_50km", "ano"] + cols]
             g = pd.concat([g, f], ignore_index=True)
@@ -83,6 +85,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ano", type=int, default=2019)
     ap.add_argument("--blocos", nargs="+", required=True)
+    ap.add_argument("--radar", action="store_true", help="S2 + compósitos do Sentinel-1 (safras com S1)")
     args = ap.parse_args()
     ee.Initialize(project="mapbiomas-brazil")
     try:
@@ -90,7 +93,8 @@ def main() -> None:
     except ee.EEException:
         ee.data.createAsset({"type": "FOLDER"}, PASTA)
 
-    w, cols = tabela_treino(jf.ANOS_S2)
+    anos = sorted(c1.ANOS_RADAR) if args.radar else jf.ANOS_S2
+    w, cols = tabela_treino(anos, args.radar)
     dobras = {c1.dobra_do_bloco(b) for b in args.blocos}
     tr = w[~w["dobra"].isin(dobras)]
     print(f"treino: {len(tr)} amostras ({(tr['classe'] == 'trigo').sum()} trigo); dobras fora: {sorted(dobras)}")
@@ -101,21 +105,22 @@ def main() -> None:
     m.fit(X, y, sample_weight=compute_sample_weight("balanced", y))
     nomes = [c.replace("|", "__") for c in cols]
     arv, base = xg.arvores_gee(m, nomes), xg.base_margin(m)
-    m.save_model(c1.SAIDA / f"piloto_{args.ano}_xgb.json")
+    versao = "s2r" if args.radar else "s2"
+    m.save_model(c1.SAIDA / f"piloto_{versao}_{args.ano}_{'_'.join(args.blocos)}_xgb.json")
 
     plantio = vp.imagem_plantio(ee.FeatureCollection(CLIMA))
     for bloco in args.blocos:
         reg = regiao_bloco(bloco)
-        var = vp.variaveis(args.ano, reg, "s2", plantio_doy=plantio)
+        var = vp.variaveis(args.ano, reg, "s2", plantio_doy=plantio, radar=args.radar)
         p = xg.probabilidade(var, arv, base, nomes)
         masc = mascara_agricola(args.ano)
         img = (p.multiply(100).round().toUint8().updateMask(masc)
                .addBands(masc.toUint8())
                .addBands(var.select(["t_emergencia_doy", "t_pico_doy", "t_maturacao_doy"]).toInt16())
-               .set({"ano": args.ano, "bloco_50km": bloco, "modelo": "C1c binario S2 so optico, janela municipal",
+               .set({"ano": args.ano, "bloco_50km": bloco, "modelo": "C1c binario " + ("S2 + compositos S1" if args.radar else "S2 so optico") + ", janela municipal",
                      "dobras_fora_do_treino": ",".join(map(str, sorted(dobras)))}))
-        asset = f"{PASTA}/p_trigo_s2_{args.ano}_{bloco}"
-        t = ee.batch.Export.image.toAsset(image=img, description=f"trigo_piloto_{args.ano}_{bloco}",
+        asset = f"{PASTA}/p_trigo_{versao}_{args.ano}_{bloco}"
+        t = ee.batch.Export.image.toAsset(image=img, description=f"trigo_piloto_{versao}_{args.ano}_{bloco}",
                                           assetId=asset, region=reg, scale=10, crs="EPSG:4326",
                                           maxPixels=1e10)
         t.start()

@@ -319,3 +319,16 @@ Avaliação com **todas** as glebas aptas do SICOR dos blocos (`09_avaliar_pilot
 - O F1 é maior que o da amostra (0,76–0,81) porque os blocos têm 65% de trigo e quase nenhuma aveia ou cevada; não é comparável ao F1 balanceado e não substitui a validação por amostra de referência (etapa x).
 
 **Próximos passos:** (1) modelo com radar no mapa (S2 + compósitos do radar) e piloto em um bloco com cevada e aveia (Guarapuava / Campos Gerais); (2) calibração da probabilidade (isotônica nos blocos de validação) e escolha do limiar; (3) exportação por bloco de 50 km para o domínio S1 em 2019 e comparação da área com a PAM.
+
+### Piloto difícil: bloco com cevada e aveia, só óptico × óptico + radar
+
+Bloco 103_164 (RS, 2019; dobra 2 fora do treino): 851 glebas aptas, 442 de trigo, 227 de cevada, 181 de aveia. Amostras de fundo com radar (`07_amostras_fundo.py --radar`; lotes que estouram a memória do GEE são refeitos um bloco de 50 km por vez): 1.269–1.800 pixels por safra com S1 (2017–2021, 2025). O modelo com radar treina só nas safras com S1 (18.352 amostras, 3.976 de trigo, contra 27.963 / 6.337 do só óptico).
+
+| Versão | F1 | Precisão | Revocação | Cevada → trigo | Aveia → trigo | p mediano (trigo / cevada / aveia) |
+|---|---|---|---|---|---|---|
+| S2 só óptico (`p_trigo_s2_2019_103_164`) | 0,842 | 0,772 | 0,925 | 35,7% | 21,5% | 92 / 44 / 15 |
+| S2 + compósitos S1 (`p_trigo_s2r_2019_103_164`) | **0,897** | **0,911** | 0,882 | **6,6%** | 12,7% | 82 / 19 / 12 |
+
+O radar separa a cevada (precisão +0,14) com custo de 0,04 de revocação, apesar de treinar com um terço menos de amostras. **Decisão:** nas safras com Sentinel-1 (2017 em diante) o mapa usa S2 + compósitos do radar; o só óptico fica para as safras sem S1 e como contingência de lacunas do S1. O limiar segue para a calibração.
+
+**Próximos passos:** (1) calibração da probabilidade (isotônica nos blocos de validação) e escolha do limiar; (2) exportação por bloco de 50 km para o domínio S1 em 2019 com o modelo S2 + radar e comparação da área com a PAM.

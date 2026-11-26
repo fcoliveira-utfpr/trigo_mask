@@ -15,7 +15,7 @@ no ano (2025: 2024), com cotas por classe:
 Variáveis: 05_variaveis_pixel.variaveis com a janela da climatologia municipal; pixels sem fenologia
 (máscara) entram com as variáveis faltantes e emergência ausente, como no mapa.
 
-Saída: dados/intermediarios/series/<ano>_S1/fundo_<sensor>.parquet
+Saída: dados/intermediarios/series/<ano>_S1/fundo_<sensor>.parquet (fundo_s2_radar.parquet com --radar)
        (classe, lon, lat, bloco_50km, variáveis com "|" no lugar de "__")
 
 Uso:
@@ -95,10 +95,10 @@ def pontos(ano: int) -> gpd.GeoDataFrame:
     return g.drop(columns="mb")
 
 
-def extrair_lote(lote: gpd.GeoDataFrame, ano: int, sensor: str, plantio: ee.Image) -> pd.DataFrame:
+def extrair_lote(lote: gpd.GeoDataFrame, ano: int, sensor: str, plantio: ee.Image, radar: bool = False) -> pd.DataFrame:
     fc = ee.FeatureCollection([ee.Feature(ee.Geometry.Point([r.lon, r.lat]), {"pid": r.pid}) for r in lote.itertuples()])
-    img = vp.variaveis(ano, fc.geometry().bounds(), sensor, plantio_doy=plantio)
-    nomes = vp.nomes_variaveis(sensor) + ["n_intervalos_validos"]
+    img = vp.variaveis(ano, fc.geometry().bounds(), sensor, plantio_doy=plantio, radar=radar)
+    nomes = vp.nomes_variaveis(sensor) + ["n_intervalos_validos"] + (vp.nomes_radar() if radar else [])
     # unmask: pixels sem fenologia voltam com as variáveis nulas em vez de sumirem da amostra
     r = img.select(nomes).unmask(-9999).sampleRegions(collection=fc, scale=10 if sensor == "s2" else 30,
                                                       tileScale=8, geometries=False)
@@ -106,9 +106,10 @@ def extrair_lote(lote: gpd.GeoDataFrame, ano: int, sensor: str, plantio: ee.Imag
     return df.replace(-9999, np.nan)
 
 
-def rodar_ano(ano: int, sensor: str, workers: int) -> None:
+def rodar_ano(ano: int, sensor: str, workers: int, radar: bool = False) -> None:
     saida = RAIZ / "dados" / "intermediarios" / "series" / f"{ano}_S1"
-    arq = saida / f"fundo_{sensor}.parquet"
+    rotulo = f"{sensor}_radar" if radar else sensor
+    arq = saida / f"fundo_{rotulo}.parquet"
     if arq.exists():
         print(f"{ano}: já existe {arq.name}")
         return
@@ -125,13 +126,18 @@ def rodar_ano(ano: int, sensor: str, workers: int) -> None:
     plantio = vp.imagem_plantio(clima)
 
     def tarefa(i: int, lote: gpd.GeoDataFrame) -> str:
-        a = dir_lotes / f"{sensor}_{i:04d}.parquet"
+        a = dir_lotes / f"{rotulo}_{i:04d}.parquet"
         if a.exists():
             return "cache"
         for tentativa in range(1, 5):
             try:
-                extrair_lote(lote, ano, sensor, plantio).to_parquet(a)
-                return "ok"
+                if tentativa == 1:
+                    df = extrair_lote(lote, ano, sensor, plantio, radar)
+                else:  # memória estourada: retângulo envolvente menor, um bloco de 50 km por vez
+                    df = pd.concat([extrair_lote(s, ano, sensor, plantio, radar)
+                                    for _, s in lote.groupby("bloco_50km")], ignore_index=True)
+                df.to_parquet(a)
+                return "ok" if tentativa == 1 else "ok (por bloco)"
             except ee.EEException as erro:
                 ultimo = erro
                 time.sleep(15 * tentativa)
@@ -144,8 +150,8 @@ def rodar_ano(ano: int, sensor: str, workers: int) -> None:
         for n, f in enumerate(as_completed(fut), 1):
             msg = f.result()
             if "FALHOU" in msg or n % 10 == 0 or n == len(lotes):
-                print(f"[{ano} {sensor} {n}/{len(lotes)} {time.time() - t0:.0f}s] lote {fut[f]}: {msg}", flush=True)
-    arqs = sorted(dir_lotes.glob(f"{sensor}_*.parquet"))
+                print(f"[{ano} {rotulo} {n}/{len(lotes)} {time.time() - t0:.0f}s] lote {fut[f]}: {msg}", flush=True)
+    arqs = sorted(dir_lotes.glob(f"{rotulo}_[0-9]*.parquet"))
     if len(arqs) < len(lotes):
         print(f"{ano}: {len(lotes) - len(arqs)} lotes faltando; rode de novo")
         return
@@ -166,12 +172,13 @@ def main() -> None:
     ap.add_argument("--anos", default="2019")
     ap.add_argument("--sensor", default="s2", choices=["s2", "landsat"])
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--radar", action="store_true", help="acrescenta as variáveis do Sentinel-1 (só s2)")
     args = ap.parse_args()
     ee.Initialize(project="mapbiomas-brazil")
     a = args.anos
     anos = list(range(int(a.split("-")[0]), int(a.split("-")[1]) + 1)) if "-" in a else [int(x) for x in a.split(",")]
     for ano in anos:
-        rodar_ano(ano, args.sensor, args.workers)
+        rodar_ano(ano, args.sensor, args.workers, args.radar)
 
 
 if __name__ == "__main__":
