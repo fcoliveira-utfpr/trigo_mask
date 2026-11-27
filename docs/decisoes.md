@@ -332,3 +332,28 @@ Bloco 103_164 (RS, 2019; dobra 2 fora do treino): 851 glebas aptas, 442 de trigo
 O radar separa a cevada (precisão +0,14) com custo de 0,04 de revocação, apesar de treinar com um terço menos de amostras. **Decisão:** nas safras com Sentinel-1 (2017 em diante) o mapa usa S2 + compósitos do radar; o só óptico fica para as safras sem S1 e como contingência de lacunas do S1. O limiar segue para a calibração.
 
 **Próximos passos:** (1) calibração da probabilidade (isotônica nos blocos de validação) e escolha do limiar; (2) exportação por bloco de 50 km para o domínio S1 em 2019 com o modelo S2 + radar e comparação da área com a PAM.
+
+### Calibração da probabilidade e limiar
+
+`05_classificacao/11_calibracao.py`: mesmo modelo e tabela de treino do mapa (glebas + fundo), p fora da dobra pelas 5 dobras espaciais, arredondado a 0–100 como no asset. Regressão isotônica de p → frequência de trigo na composição da amostra (22% de trigo), em tabela de 101 valores (`calibracao_<versao>_tabela.csv`, aplicável no GEE por `remap`).
+
+| Versão | Brier (bruto → calibrado) | ECE | Limiar | F1 | Precisão | Revocação | Área mapeada / área de referência |
+|---|---|---|---|---|---|---|---|
+| S2 só óptico | 0,073 → 0,066 | 0,049 → 0,007 | 50 | 0,795 | 0,711 | 0,901 | 1,27 |
+| | | | 66 (máx. F1) | **0,805** | 0,771 | 0,841 | 1,09 |
+| | | | 73 (prec. = rev.; calibrado 50) | 0,800 | 0,799 | 0,800 | 1,00 |
+| S2 + radar | 0,050 → 0,048 | 0,031 → 0,006 | 50 | 0,854 | 0,803 | 0,912 | 1,14 |
+| | | | 63 (máx. F1) | **0,858** | 0,836 | 0,880 | 1,05 |
+| | | | 71 (prec. = rev.; calibrado 53) | 0,855 | 0,856 | 0,854 | 1,00 |
+
+- Os pesos balanceados deslocam o p bruto para cima: com 0,5 a área do trigo sai 14% a 27% maior que a de referência.
+- O limiar de máximo F1 varia de 45 a 77 entre safras, e a curva é plana: de 50 a 73 o F1 muda menos de 0,01.
+- Nos blocos-piloto, ricos em trigo (52% a 65% das glebas contra 22% na amostra), o limiar alto perde revocação: em 103_164 com radar, F1 por gleba 0,897 com 50, 0,875 com 63 e 0,824 com 71. A probabilidade calibrada vale para a prevalência da amostra; em outra paisagem o limiar que não enviesa a área é outro.
+
+**Decisão:** o asset guarda o p bruto (0–100). A tabela isotônica acompanha o produto como probabilidade calibrada na composição da amostra. Limiar provisório = máximo F1 fora da dobra (63 com radar, 66 só óptico). O limiar definitivo sai da comparação da área municipal com a PAM no domínio S1 em 2019, numa grade de 50 a 75.
+
+### Mapa de 2019 no domínio S1 (em andamento)
+
+`08_mapa_piloto.py --ano 2019 --dominio --radar`: 265 blocos de 50 km que tocam os 1.049 municípios do domínio S1 (520 mil km²), modelo S2 + compósitos do radar treinado com todas as dobras (`mapa_s2r_2019_dominio_xgb.json`), saída em `TRIGO/mapa_2019/`. O script pula os blocos já exportados ou na fila, então pode ser relançado. O GEE roda 2 tarefas por vez no projeto, o que dá cerca de 40 horas para o domínio.
+
+**Próximos passos:** (1) ao terminar, `08_validacao/01_area_pam.py --exportar` (área por município para os limiares de 40 a 85, a 10 m) e depois `01_area_pam.py` para comparar com a PAM e fixar o limiar; (2) mapa só óptico das safras sem S1 (2022–2024) e sua comparação com a PAM.

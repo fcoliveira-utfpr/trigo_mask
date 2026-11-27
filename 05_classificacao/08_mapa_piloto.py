@@ -11,8 +11,13 @@ probabilidade; máscara agrícola do MapBiomas (lavoura temporária 39/40/41/62 
 Exporta para projects/mapbiomas-brazil/assets/TRIGO/piloto/ a imagem com as bandas
   p_trigo (0–100, uint8), mascara_agricola, t_emergencia_doy, t_pico_doy, t_maturacao_doy.
 
+Com --dominio: todos os blocos de 50 km que tocam os municípios do domínio S1 (PAM), modelo treinado com
+TODAS as dobras (a avaliação é a área municipal contra a PAM, independente do treino), saída em
+TRIGO/mapa_<ano>/; blocos já exportados ou em andamento são pulados.
+
 Uso:
   python 05_classificacao/08_mapa_piloto.py --ano 2019 --blocos 98_164 101_169 [--radar]
+  python 05_classificacao/08_mapa_piloto.py --ano 2019 --dominio --radar
 """
 
 from __future__ import annotations
@@ -81,21 +86,43 @@ def regiao_bloco(bloco: str) -> ee.Geometry:
     return ee.Geometry.Polygon(list(g.iloc[0].exterior.coords))
 
 
+def blocos_dominio() -> list[str]:
+    import geopandas as gpd
+    from shapely.geometry import box
+    d = pd.read_csv(RAIZ / "dados" / "intermediarios" / "pam" / "dominio.csv")
+    m = gpd.read_file(RAIZ / "dados" / "brutos" / "ibge" / "malha_municipios.geojson")
+    u = m[m["codarea"].astype(int).isin(d.loc[d["estrato"].eq("S1"), "cod_mun"])].to_crs(ALBERS).union_all()
+    x0, y0, x1, y1 = (int(v // 50000) for v in u.bounds)
+    return [f"{i}_{j}" for i in range(x0, x1 + 1) for j in range(y0, y1 + 1)
+            if box(i * 50000, j * 50000, (i + 1) * 50000, (j + 1) * 50000).intersects(u)]
+
+
+def ja_feitos(pasta: str) -> set[str]:
+    try:
+        feitos = {a["name"].split("/")[-1] for a in ee.data.listAssets({"parent": pasta})["assets"]}
+    except ee.EEException:
+        ee.data.createAsset({"type": "FOLDER"}, pasta)
+        feitos = set()
+    ativos = {t["description"] for t in ee.data.getTaskList() if t["state"] in ("READY", "RUNNING")}
+    return feitos | ativos
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ano", type=int, default=2019)
-    ap.add_argument("--blocos", nargs="+", required=True)
+    ap.add_argument("--blocos", nargs="+")
+    ap.add_argument("--dominio", action="store_true", help="todos os blocos do domínio S1, treino com todas as dobras")
     ap.add_argument("--radar", action="store_true", help="S2 + compósitos do Sentinel-1 (safras com S1)")
     args = ap.parse_args()
     ee.Initialize(project="mapbiomas-brazil")
-    try:
-        ee.data.getAsset(PASTA)
-    except ee.EEException:
-        ee.data.createAsset({"type": "FOLDER"}, PASTA)
+    pasta = f"projects/mapbiomas-brazil/assets/TRIGO/mapa_{args.ano}" if args.dominio else PASTA
+    if args.dominio:
+        args.blocos = blocos_dominio()
+    feitos = ja_feitos(pasta)
 
     anos = sorted(c1.ANOS_RADAR) if args.radar else jf.ANOS_S2
     w, cols = tabela_treino(anos, args.radar)
-    dobras = {c1.dobra_do_bloco(b) for b in args.blocos}
+    dobras = set() if args.dominio else {c1.dobra_do_bloco(b) for b in args.blocos}
     tr = w[~w["dobra"].isin(dobras)]
     print(f"treino: {len(tr)} amostras ({(tr['classe'] == 'trigo').sum()} trigo); dobras fora: {sorted(dobras)}")
     X = tr[cols].fillna(xg.FALTANTE).astype("float32").to_numpy()
@@ -106,10 +133,15 @@ def main() -> None:
     nomes = [c.replace("|", "__") for c in cols]
     arv, base = xg.arvores_gee(m, nomes), xg.base_margin(m)
     versao = "s2r" if args.radar else "s2"
-    m.save_model(c1.SAIDA / f"piloto_{versao}_{args.ano}_{'_'.join(args.blocos)}_xgb.json")
+    rotulo = "dominio" if args.dominio else "_".join(args.blocos)
+    m.save_model(c1.SAIDA / f"{'mapa' if args.dominio else 'piloto'}_{versao}_{args.ano}_{rotulo}_xgb.json")
 
     plantio = vp.imagem_plantio(ee.FeatureCollection(CLIMA))
     for bloco in args.blocos:
+        nome = f"p_trigo_{versao}_{args.ano}_{bloco}"
+        desc = f"trigo_{'mapa' if args.dominio else 'piloto'}_{versao}_{args.ano}_{bloco}"
+        if nome in feitos or desc in feitos:
+            continue
         reg = regiao_bloco(bloco)
         var = vp.variaveis(args.ano, reg, "s2", plantio_doy=plantio, radar=args.radar)
         p = xg.probabilidade(var, arv, base, nomes)
@@ -119,8 +151,8 @@ def main() -> None:
                .addBands(var.select(["t_emergencia_doy", "t_pico_doy", "t_maturacao_doy"]).toInt16())
                .set({"ano": args.ano, "bloco_50km": bloco, "modelo": "C1c binario " + ("S2 + compositos S1" if args.radar else "S2 so optico") + ", janela municipal",
                      "dobras_fora_do_treino": ",".join(map(str, sorted(dobras)))}))
-        asset = f"{PASTA}/p_trigo_{versao}_{args.ano}_{bloco}"
-        t = ee.batch.Export.image.toAsset(image=img, description=f"trigo_piloto_{versao}_{args.ano}_{bloco}",
+        asset = f"{pasta}/{nome}"
+        t = ee.batch.Export.image.toAsset(image=img, description=desc,
                                           assetId=asset, region=reg, scale=10, crs="EPSG:4326",
                                           maxPixels=1e10)
         t.start()
