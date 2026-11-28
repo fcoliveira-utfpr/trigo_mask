@@ -4,6 +4,7 @@ Mosaico dos blocos de TRIGO/mapa_<ano>/ (08_mapa_piloto.py --dominio). Por munic
 (polígonos do asset da climatologia municipal): área (ha) com p_trigo ≥ t para t = 40..85 e área da
 máscara agrícola, a 10 m. Os limiares ficam como colunas para que a escolha seja feita fora do GEE.
 
+  --parcial   com --exportar: só os municípios inteiramente cobertos pelos blocos já prontos (prévia)
   --exportar  inicia a tarefa (tabela em TRIGO/mapa_<ano>/area_municipal_<versao>)
   (padrão)    lê a tabela e compara com a PAM: razão da área total, R², inclinação, RMSE e erro
               relativo mediano por limiar; limiar escolhido = área total igual à da PAM no domínio.
@@ -32,7 +33,7 @@ def municipios_s1() -> list[int]:
     return d.loc[d["estrato"].eq("S1"), "cod_mun"].astype(int).tolist()
 
 
-def exportar(ano: int, versao: str) -> None:
+def exportar(ano: int, versao: str, parcial: bool = False) -> None:
     pasta = f"projects/mapbiomas-brazil/assets/TRIGO/mapa_{ano}"
     ids = [a["id"] for a in ee.data.listAssets({"parent": pasta})["assets"]
            if a["type"] == "IMAGE" and a["name"].split("/")[-1].startswith(f"p_trigo_{versao}_{ano}_")]
@@ -45,21 +46,27 @@ def exportar(ano: int, versao: str) -> None:
     for t in LIMIARES:
         img = img.addBands(ha.updateMask(p.gte(t)).rename(f"area_p{t}"))
     mun = ee.FeatureCollection(CLIMA).filter(ee.Filter.inList("cod_mun", municipios_s1())).select(["cod_mun"])
+    if parcial:
+        pegada = col.geometry().dissolve(maxError=100)
+        mun = mun.filter(ee.Filter.isContained(".geo", pegada))
+        print(f"prévia: {mun.size().getInfo()} municípios inteiramente cobertos")
     red = img.reduceRegions(collection=mun, reducer=ee.Reducer.sum(), scale=10, tileScale=8)
-    red = red.map(lambda f: f.setGeometry(None))
-    t = ee.batch.Export.table.toAsset(collection=red, description=f"trigo_area_municipal_{versao}_{ano}",
-                                      assetId=f"{pasta}/area_municipal_{versao}")
+    red = red.map(lambda f: f.setGeometry(f.geometry().centroid(100)))  # asset de tabela exige geometria
+    sufixo = "_previa" if parcial else ""
+    t = ee.batch.Export.table.toAsset(collection=red, description=f"trigo_area_municipal_{versao}_{ano}{sufixo}",
+                                      assetId=f"{pasta}/area_municipal_{versao}{sufixo}")
     t.start()
     print(f"tarefa {t.id}")
 
 
-def analisar(ano: int, versao: str) -> None:
-    fc = ee.FeatureCollection(f"projects/mapbiomas-brazil/assets/TRIGO/mapa_{ano}/area_municipal_{versao}")
+def analisar(ano: int, versao: str, parcial: bool = False) -> None:
+    sufixo = "_previa" if parcial else ""
+    fc = ee.FeatureCollection(f"projects/mapbiomas-brazil/assets/TRIGO/mapa_{ano}/area_municipal_{versao}{sufixo}")
     m = pd.DataFrame([f["properties"] for f in fc.getInfo()["features"]])
     pam = pd.read_parquet(RAIZ / "dados" / "intermediarios" / "pam" / "painel_trigo.parquet")
     pam = pam[(pam["ano"] == ano) & pam["cod_mun"].isin(municipios_s1())][["cod_mun", "uf", "area_plantada_ha"]]
-    d = pam.merge(m, on="cod_mun", how="left").fillna({c: 0 for c in m.columns})
-    d.to_csv(SAIDA / f"area_pam_{versao}_{ano}.csv", index=False)
+    d = pam.merge(m, on="cod_mun", how="inner" if parcial else "left").fillna({c: 0 for c in m.columns})
+    d.to_csv(SAIDA / f"area_pam_{versao}_{ano}{sufixo}.csv", index=False)
     x = d["area_plantada_ha"].to_numpy()
     linhas = []
     for t in LIMIARES:
@@ -73,7 +80,7 @@ def analisar(ano: int, versao: str) -> None:
                        **{f"razao_{u}": d.loc[d["uf"] == u, f"area_p{t}"].sum() /
                           d.loc[d["uf"] == u, "area_plantada_ha"].sum() for u in ("PR", "RS", "SC")}})
     r = pd.DataFrame(linhas)
-    r.to_csv(SAIDA / f"area_pam_{versao}_{ano}_limiares.csv", index=False)
+    r.to_csv(SAIDA / f"area_pam_{versao}_{ano}{sufixo}_limiares.csv", index=False)
     print(f"PAM {ano}, domínio S1: {x.sum():,.0f} ha em {len(d)} municípios; máscara agrícola "
           f"{d['area_mascara'].sum():,.0f} ha")
     print(r.iloc[::5].round(3).to_string(index=False))
@@ -88,9 +95,10 @@ def main() -> None:
     ap.add_argument("--ano", type=int, default=2019)
     ap.add_argument("--versao", default="s2r", choices=["s2", "s2r"])
     ap.add_argument("--exportar", action="store_true")
+    ap.add_argument("--parcial", action="store_true")
     args = ap.parse_args()
     ee.Initialize(project="mapbiomas-brazil")
-    (exportar if args.exportar else analisar)(args.ano, args.versao)
+    (exportar if args.exportar else analisar)(args.ano, args.versao, args.parcial)
 
 
 if __name__ == "__main__":

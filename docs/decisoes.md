@@ -352,8 +352,29 @@ O radar separa a cevada (precisão +0,14) com custo de 0,04 de revocação, apes
 
 **Decisão:** o asset guarda o p bruto (0–100). A tabela isotônica acompanha o produto como probabilidade calibrada na composição da amostra. Limiar provisório = máximo F1 fora da dobra (63 com radar, 66 só óptico). O limiar definitivo sai da comparação da área municipal com a PAM no domínio S1 em 2019, numa grade de 50 a 75.
 
-### Mapa de 2019 no domínio S1 (em andamento)
+### Mapa de 2019 no domínio S1
 
 `08_mapa_piloto.py --ano 2019 --dominio --radar`: 265 blocos de 50 km que tocam os 1.049 municípios do domínio S1 (520 mil km²), modelo S2 + compósitos do radar treinado com todas as dobras (`mapa_s2r_2019_dominio_xgb.json`), saída em `TRIGO/mapa_2019/`. O script pula os blocos já exportados ou na fila, então pode ser relançado. O GEE roda 2 tarefas por vez no projeto, o que dá cerca de 40 horas para o domínio. Situação em 2026-11-27: 265 tarefas enviadas (todas na fila do GEE, que roda sem depender do computador local); 14 blocos concluídos, mediana de 21,5 min por bloco; término previsto por volta de 2026-11-29. Para conferir: contar os assets `p_trigo_s2r_2019_*` em `TRIGO/mapa_2019/` ou os estados das tarefas `trigo_mapa_s2r_2019_*`; se alguma falhar, relançar o mesmo comando (só reenvia o que falta).
 
 **Próximos passos:** (1) ao terminar, `08_validacao/01_area_pam.py --exportar` (área por município para os limiares de 40 a 85, a 10 m) e depois `01_area_pam.py` para comparar com a PAM e fixar o limiar; (2) mapa só óptico das safras sem S1 (2022–2024) e sua comparação com a PAM.
+
+Os 265 blocos foram concluídos em 2026-11-28, sem falhas. Para a tabela de área, `08_validacao/01_area_pam.py` grava o centroide de cada município, porque o GEE não exporta para asset uma tabela sem geometria.
+
+### Área municipal × PAM (2019, domínio S1, S2 + radar) e limiar definitivo
+
+A PAM soma 1.845.095 ha de trigo plantado nos 1.048 municípios do domínio. A máscara agrícola cobre 22,9 milhões de ha.
+
+| Limiar | Área mapeada / PAM | R² municipal | Inclinação (pela origem) | RMSE (ha) | Erro relativo mediano (PAM ≥ 500 ha) | PR | RS | SC |
+|---|---|---|---|---|---|---|---|---|
+| 50 | 1,328 | 0,831 | 1,13 | 1.826 | 0,42 | 1,19 | 1,47 | 2,15 |
+| 63 (provisório) | 1,159 | 0,837 | 1,01 | 1.529 | 0,31 | 1,07 | 1,24 | 1,74 |
+| 68 (maior R²) | 1,092 | 0,837 | 0,96 | 1.459 | 0,28 | 1,02 | 1,16 | 1,58 |
+| **74** | **1,005** | 0,836 | 0,89 | **1.420** | **0,27** | 0,96 | 1,04 | 1,39 |
+
+- O R² é plano (0,831 a 0,837 entre 50 e 85). O limiar quase não muda a distribuição espacial; muda o nível da área.
+- O limiar 74 coincide com o de precisão = revocação fora da dobra (71) e minimiza o RMSE e o erro relativo mediano.
+- Com o limiar 74 o erro troca de sinal conforme o tamanho do trigo no município: a área sai maior nos municípios com pouco trigo (303 municípios sem trigo na PAM somam 22,5 mil ha mapeados; 1,74 vezes a PAM abaixo de 500 ha) e menor nos grandes produtores (0,89 acima de 5 mil ha). Isso indica comissão no fundo (pastagem, outras culturas de inverno) e omissão nas áreas de trigo. Em SC, onde o trigo é escasso, a área sai 39% maior que a PAM.
+
+**Decisão:** limiar definitivo = 74 no p bruto (calibrado ≈ 52) para o mapa S2 + radar. A comissão nos municípios com pouco trigo será investigada (classe do MapBiomas e cultura do SICOR nos falsos positivos); depois disso, o limiar do só óptico será fixado da mesma forma, no mapa de uma safra sem S1.
+
+**Próximos passos:** (1) investigar os falsos positivos nos municípios com pouco ou nenhum trigo na PAM (SC e oeste do RS); (2) mapa só óptico de uma safra sem S1 (2023) no domínio e o mesmo teste contra a PAM.
