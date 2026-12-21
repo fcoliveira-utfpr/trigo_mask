@@ -1,7 +1,9 @@
 # Registro de decisões
 
-Valores adotados para os campos [INSERIR] do `planejamento.md` e outras escolhas de execução.
-Cada decisão pode ser revista; a análise de sensibilidade indicada deve acompanhar a escolha.
+Registro cronológico das escolhas de execução do projeto, desde o planejamento inicial (que previa um escopo nacional,
+retroação Landsat 1985–2016 e outras frentes) até o escopo final do artigo (domínio S1, 2017–2025; ver
+`artigo/escopo.md`). As entradas antigas ficam como histórico: as frentes abandonadas aparecem aqui, mas o código
+delas foi retirado do repositório. Cada decisão traz a justificativa e, quando cabe, a análise de sensibilidade.
 
 | Data | Etapa | Parâmetro | Valor adotado | Justificativa / sensibilidade |
 |---|---|---|---|---|
@@ -378,3 +380,150 @@ A PAM soma 1.845.095 ha de trigo plantado nos 1.048 municípios do domínio. A m
 **Decisão:** limiar definitivo = 74 no p bruto (calibrado ≈ 52) para o mapa S2 + radar. A comissão nos municípios com pouco trigo será investigada (classe do MapBiomas e cultura do SICOR nos falsos positivos); depois disso, o limiar do só óptico será fixado da mesma forma, no mapa de uma safra sem S1.
 
 **Próximos passos:** (1) investigar os falsos positivos nos municípios com pouco ou nenhum trigo na PAM (SC e oeste do RS); (2) mapa só óptico de uma safra sem S1 (2023) no domínio e o mesmo teste contra a PAM.
+
+### Falsos positivos nos municípios com pouco trigo (2019, S2 + radar, limiar 74)
+
+`08_validacao/02_falsos_positivos.py`: 1.500 pixels mapeados como trigo por estrato de município segundo a PAM (sem trigo, < 500 ha, ≥ 5.000 ha), em `TRIGO/mapa_2019/fp_amostra_s2r`; tabela em `dados/intermediarios/classificacao/fp_s2r_2019.csv`.
+
+| | Sem trigo | < 500 ha | ≥ 5.000 ha (referência) |
+|---|---|---|---|
+| MapBiomas soja | 0,67 | 0,85 | 0,98 |
+| MapBiomas outras temporárias + mosaico | 0,28 | 0,14 | 0,02 |
+| Gleba SICOR de trigo / sem gleba | 0,06 / 0,92 | 0,15 / 0,84 | 0,25 / 0,73 |
+| p mediano | 87 | 92 | 94 |
+| Fração com p ≥ 85 | 0,57 | 0,70 | 0,80 |
+| Emergência mediana (DOY) | 165 | 175 | 156 |
+
+- A comissão fica quase toda em lavoura anual (soja de verão ou outras temporárias) e não em pastagem ou vegetação nativa (≤ 1%). São culturas de inverno sobre a lavoura de verão: aveia de cobertura, cevada ou trigo sem financiamento no SICOR (mais de 90% dos pontos caem fora de gleba, então o SICOR não diz qual cultura é).
+- Em SC (590 pontos) 27% caem em "outras temporárias" do MapBiomas (fumo e hortaliças no verão) e a emergência mediana é o DOY 195 (meados de julho), cerca de 40 dias depois da referência. Isso indica cereal de cobertura semeado tarde.
+- Em PR a emergência mediana fica no DOY 135, mais cedo que a referência. Esse padrão bate com o trigo do norte do estado e não com comissão óbvia.
+- Subir o limiar não separa bem os dois casos: com 85 restam 57% dos pontos dos municípios sem trigo e 80% dos da referência. Isso reduz a área de todos e repete a omissão nos grandes produtores.
+
+**Decisão:** o limiar 74 fica. A comissão restante é de outras culturas de inverno sobre lavoura. Ela vai documentada como limitação, e parte dela pode ser trigo que a PAM não registra. Um filtro de data de emergência tardia (> DOY 200) por UF fica como opção a testar contra a PAM em SC, sem entrar no produto agora.
+
+**Próximo passo:** mapa só óptico de 2023 (264 de 265 blocos prontos em 2026-11-29) → `01_area_pam.py --exportar` para 2023 e comparação com a PAM.
+
+## Rumo ao artigo e produtos — 2026-11-29
+
+Avaliação para submissão à *Remote Sensing Applications: Society and Environment*: o método está pronto, mas faltam (1) a acurácia e a área por amostra probabilística, (2) a validação do limiar fora da safra em que foi calibrado e (3) mais de uma safra mapeada. Escopo do artigo 1: domínio S1 (PR, RS, SC), 2017–2025. A retroação com Landsat, SP e MG, o TWDTW e a produtividade ficam para artigos seguintes; a retroação é processada desde já como produto.
+
+### Série de mapas 2017–2025
+
+`scripts/lancar_serie_mapas.sh`: uma safra na fila por vez, porque o projeto GEE é compartilhado e não aceita prioridade personalizada ("only in registered commercial projects"). Ordem: 2021 s2r, 2025 s2r, **2019 s2** (só óptico), 2017, 2018 e 2020 s2r, 2022 e 2024 s2 (2019 s2r e 2023 s2 já estavam prontos). Log em `dados/intermediarios/classificacao/lancar_serie.log`. O bloco 2023 103_163 travou 15 h; relançado, terminou em 12 min.
+
+**Limiar (decisão):** os dois modelos são calibrados na mesma safra, 2019, contra a PAM (s2r = 74; s2 a fixar com o mapa só óptico de 2019). Todas as outras safras, com o limiar fixo, são validação independente da área. O mapa só óptico de 2019 dá também a comparação radar × óptico no domínio inteiro.
+
+### Amostra de referência probabilística
+
+`08_validacao/03_amostra_referencia.py` e `04_estimativas_olofsson.py`. Estratos do mapa: trigo (p ≥ T), borda (não trigo com p ≥ 30 ou a até 20 m do trigo), não trigo dentro da máscara, fora da máscara. Tamanho pela eq. 13 de Olofsson et al. (2014), com SE alvo de 0,01 na acurácia global e mínimos por estrato (150, 100, 100, 50). Sobreamostra de 1.000 pontos por estrato a 30 m, da qual se sorteiam os n_h. Estimadores de Stehman (2014), porque os estratos não coincidem com as classes do mapa; o código reproduz o exemplo de Olofsson et al. (2014): 235.086 ± 68.418 ha, UA 0,88 ± 0,07, PA 0,75 ± 0,21.
+
+**Nível da referência (decisão):** a interpretação visual não separa trigo, cevada, aveia de grão e triticale. A referência principal é "cereal de inverno colhido" × cobertura × sem inverno × não agrícola (`08_validacao/protocolo_interpretacao.md`). A separação entre os cereais vem da validação por blocos com as glebas e, como complemento, da gleba do SICOR que contém o ponto (guardada na chave e cega para o intérprete). Ferramenta de interpretação: `10_app/interpretacao.js`.
+
+### Retroação com Landsat (2000–2016)
+
+`08_mapa_piloto.py --sensor landsat`: XGBoost binário com as glebas e o fundo de 2016–2025 na série Landsat (41.887 amostras, 9.104 de trigo), saída `p_trigo_ls_<ano>_<bloco>` a 30 m; em 2012 só o L7. Correção em `02_analise_series_piloto.metricas`: datas de plantio do SICOR com ano < 1900 (digitação, ex.: 0001, em 2016–2017) passam a faltantes. Antes da série, piloto nos blocos 98_164 e 101_169 em 2019 contra as glebas (`09_avaliar_piloto.py --versao ls`).
+
+### App no GEE
+
+`10_app/01_preparar_assets.py` (coleção `TRIGO/app/mapas_trigo` com os blocos do produto de cada safra e tabela `TRIGO/app/municipios` com área mapeada e PAM por safra) e `10_app/app_trigo.js`: mapa de trigo, probabilidade e datas de emergência, pico e maturação por safra; clique mostra o pixel e a série do município (mapa × PAM); série por UF e destaques. Para publicar: assets legíveis pelo app (compartilhamento público) e publicação pelo Code Editor.
+
+### Assets movidos para projects/fcoliveira (2026-11-29)
+
+Toda a pasta `TRIGO` (1.084 imagens e tabelas, 7 contêineres) foi movida de `projects/mapbiomas-brazil/assets/TRIGO` para `projects/fcoliveira/assets/TRIGO` com `scripts/mover_trigo.py`: cópia com as propriedades, conferência asset a asset (contagem, bandas, tamanho e número de feições) e só depois a remoção da origem. O processamento continua no projeto `mapbiomas-brazil` (`ee.Initialize`). As tarefas ativas foram canceladas antes da cópia e relançadas com o novo caminho: série 2017–2025, piloto do Landsat, amostra de referência de 2019 e tabela do app. O compartilhamento público dos assets do app precisa ser refeito no novo caminho.
+
+### Série longa 1985–2025 com Landsat (2026-11-29)
+
+- **Piloto por pixel do Landsat** (2019, blocos 98_164 e 101_169, 3.220 glebas, dobras fora do treino): F1 0,952 (P 0,965, R 0,940), igual ao Sentinel-2 só óptico (0,952), com ~8 min por bloco (S2: ~20 min). Ponto fraco: 73% das 22 glebas de aveia saem como trigo (S2: 41%).
+- **Arquivo Landsat de inverno** (cenas mai–nov com nuvem < 60% sobre PR/RS/SC): 1985–1998 só o L5 (167 a 441 cenas; 1998 é o pior ano); 1999–2011 L5 + L7 (508 a 1.020); 2012 só o L7 (519); 2013–2025 duas a três plataformas (894 a 1.545).
+- **Decisões:** série Landsat de 1985 a 2025 a 30 m com um único modelo (produto da série longa; a sobreposição com o Sentinel em 2017–2025 mede a concordância entre produtos). Nas safras com uma só plataforma (≤ 1998 e 2012), o modelo é treinado com as séries só do L8 das glebas (41.617 amostras), para igualar a densidade da série. Máscara do MapBiomas restrita a 1985–2024. Limiar do Landsat calibrado em 2019 × PAM, como os demais.
+- **PAM de 1985–1999** baixada (`01_download_pam.py --inicio 1985 --fim 2025`; o script grava o período pedido no mesmo arquivo, por isso o arquivo bruto foi remontado de 1985 a 2025 a partir do cache JSON). O painel `painel_trigo.parquet` (2000–2025) e o domínio não mudaram. Em 1985–1987 só existe a área colhida. O domínio S1 cobre 100% da área de trigo de PR, RS e SC em todos os anos de 1985 a 2025; a Região Sul concentra de 82% a 96% da área nacional (de 14% a 18% fora do Sul nos anos 1980).
+- **Orquestração:** `scripts/lancar_serie_mapas.sh` com `ano:ls` (log `lancar_serie_landsat.log`, em paralelo com a série Sentinel) e `scripts/pos_safra.py` (log `pos_safra.log`), que a cada hora exporta a área municipal das safras prontas, calibra os limiares em 2019 (`limiares.json`) e atualiza a coleção e a tabela do app. A tabela é exportada como `municipios_novo` e só substitui a anterior quando fica pronta.
+- **Pendente para a validação antes de 2000:** compatibilizar os municípios da PAM (municípios criados depois de 1985) por áreas mínimas comparáveis ou microrregião antes de comparar a área.
+
+### Desenho do artigo com a série longa (2026-11-29)
+
+**Decisão do usuário:** a série 1985–2025 entra no artigo 1. Eixo: *quatro décadas de trigo no Sul do Brasil mapeadas a partir de registros de crédito rural*. RQ1: os rótulos de 2016–2025 transferem 40 anos para trás? RQ2: o produto é consistente entre sensores e no tempo? RQ3: o que os mapas revelam além da PAM (persistência, deslocamento, rupturas, calendário)?
+
+Testes de confiabilidade da série:
+- A, decaimento com a distância temporal: `05_classificacao/13_distancia_temporal.py`; cortes 2018–2024, para trás e para frente, blocos espaciais; regressão do F1 na distância e no nº de safras de treino.
+- B, TM × ETM+ no mesmo ano: `08_mapa_piloto.py --so-plataforma LT05|LE07 --n-blocos 40` em 2001, 2005 e 2009 (versões `ls-lt05` e `ls-le07`; treino só L8, de uma plataforma).
+- C, Landsat × Sentinel em 2017–2025.
+- D, PAM nas 41 safras com limiar fixo, agregando os municípios por região geográfica imediata.
+- E, amostra probabilística em 2019, 2005 e 1995; a de 2019 avalia também o mapa Landsat (estimador de Stehman).
+
+Resultados a explorar: trajetória e ruptura dos anos 1990, frequência de trigo por pixel em 41 anos, tendência e quebras por município, deslocamento do centro de gravidade, emergência por década (variação dentro da janela climatológica), safras de choque e relação com importação e preço.
+
+**Resultado do teste A** (`distancia_temporal_landsat.csv`): com a safra de teste fixa, afastar o treino de 1 para 5 anos custa de 0,01 a 0,03 de F1 (2017: 0,79 → 0,76; 2019: 0,78 → 0,76). A queda maior aparece só com 2 safras de treino (2017: 0,73). O efeito da safra domina (0,56 a 0,79; 2016 sempre a pior, com 57 glebas de trigo; 2021–2023 ≈ 0,66). A inclinação "F1 por ano de distância" troca de sinal conforme o subconjunto (−0,033 a +0,014), portanto não há decaimento robusto até 8 anos. Conclusão: a retroação é apoiada no intervalo testado, mas a confiança em 1985–2000 depende da PAM (teste D) e das amostras de 1995 e 2005 (teste E). O mapa de produção mantém o treino com todas as safras (2016–2025).
+
+**Scripts dos testes B e D (2026-11-29).**
+- B: `08_validacao/05_teste_b_plataformas.py`. Nos blocos com os dois mapas, compara a área de L5 e de L7, a da interseção (Dice) nos limiares 40–70 e a correlação das probabilidades. Saída `teste_b_plataformas.csv`. Roda sozinho quando as 240 tarefas terminam.
+- D: `08_validacao/06_serie_pam.py`, com limiar fixo de `limiares.json`, níveis município, RGI e UF. Saídas `serie_pam_metricas.csv` e `serie_pam_uf.csv`. O `pos_safra` o refaz a cada área nova. Em 2019 (s2r 74), o R² sobe de 0,84 por município para 0,93 por RGI.
+- `01_area_pam.py` passa a ler a PAM bruta 1985–2025 (`pam_trigo()`: área plantada, ou colhida em 1985–87; igual ao painel a partir de 2000), aceita `--versao ls` e pagina a listagem dos blocos.
+
+**Retomada após desligar o PC (2026-11-29).** `scripts/retomar.sh` (atalho `retomar` no shell) reinicia os lançadores e o `pos_safra` só se não estiverem rodando. O lançador agora espera as tarefas da safra que já estão na fila antes de reenviar, e a espera da amostra de 2019 e a do teste B passaram para o `pos_safra` (uma vez cada, pelo arquivo de saída). As ordens das séries ficam em `lancar_serie.anos` e `lancar_serie_landsat.anos`. O `caffeinate` impede o Mac de dormir enquanto o `pos_safra` roda.
+
+**Processamento movido para a nuvem (2026-11-30).** A VM `trigo-vigia` (projeto GCP `trigo-mask`, e2-micro gratuita, us-central1-a, Debian 12) roda os lançadores e o `pos_safra`, com `cron` no boot e a cada hora (`scripts/nuvem/preparar_vm.sh`). O código e os dados foram copiados via `gs://trigo-mask-transfer`, sem o SICOR bruto. A VM usa a credencial do GEE do usuário e o projeto mapbiomas-brazil. No Mac, `scripts/.na_nuvem` faz o `retomar` só mostrar o estado da VM; para voltar ao Mac, apagar esse arquivo.
+- A tabela de treino levava 56 min na VM. Agora fica em cache por safra (`series/<ano>_S1/cache_{s2,landsat_todos,landsat_LC08}.parquet`). Ao mudar rótulos ou variáveis, apagar os caches.
+- Robustez: o `pos_safra` sobrevive a erros de rede. As consultas do lançador repetem até o GEE responder, para que uma queda de rede não leve a reenviar uma safra inteira.
+- Ambiente da VM: Python 3.11, ee 1.4.3, xgboost 2.1.1, sklearn 1.4.2, pandas 2.2.1, numpy 1.26.4, pyarrow 17, matplotlib 3.9.2.
+
+**Cota de assets e fim da cópia dos mapas para o app (2026-12-19).** A cota de assets de `projects/fcoliveira` (250 GiB) estourou, e 155 exportações dos blocos de 2024 (s2) falharam com "Exceeded quota for total asset size". Ocupavam o espaço os blocos originais em `TRIGO/mapa_<ano>` (~100 GiB), as cópias desses blocos na coleção `TRIGO/app/mapas_trigo` (2.240 imagens, ~92 GiB) e outros assets do usuário (~60 GiB). A cópia não tinha função além de reunir os blocos numa coleção. Por isso, com a aprovação do usuário, a coleção foi apagada (uso: 250 → 158 GiB). O `app_trigo.js` passou a montar a coleção de cada safra a partir da pasta `mapa_<ano>`, com `ee.data.listAssets`. O `01_preparar_assets.py` deixou de copiar blocos: agora só grava no `app_trigo.js` o produto de cada safra (`PRODUTO`) e os limiares calibrados (`LIMIAR`). Para publicar o app, as pastas `mapa_<ano>` (e não mais a coleção) precisarão ser legíveis pelo app. A série Landsat 1985–2016 em 30 m cabe no espaço restante (~92 GiB), mas convém acompanhar o uso com `ee.data.getAssetRootQuota`.
+
+**Série Sentinel concluída e Landsat retomado (2026-12-20).** As nove safras Sentinel 2017–2025 estão completas (265/265 blocos cada; 2019 com s2r e s2). Área × PAM por município (`serie_pam_metricas.csv`): razão total de 0,62 (2018) a 1,11 (2020) e R² de 0,71 a 0,85. A razão fica abaixo de 0,8 em 2017, 2018, 2022 e 2024, o que indica subestimação fora da safra de calibração. Com isso, a pausa do Landsat (2026-12-01) perdeu o motivo e foi desfeita (apagado `landsat.pausado`). Cota medida antes de retomar: um bloco Landsat ocupa ~0,0055 GiB, ou seja, ~1,5 GiB por safra e ~60 GiB para 1985–2025, contra 85 GiB livres (uso 165 de 250 GiB). O lançador reenviou os 155 blocos que faltavam de ls 2019.
+
+**Diagnóstico da subestimação (2026-12-20).** Script `08_validacao/07_diagnostico_subestimacao.py`, saídas `diagnostico_subestimacao.csv` e `diagnostico_subestimacao_uf.csv`. Pergunta: por que a área mapeada fica abaixo da PAM em 2017, 2018, 2022, 2024 e 2025.
+- **2017–2018: falta de dados.** A coleção `COPERNICUS/S2_SR_HARMONIZED` tem de 5 a 20 cenas entre maio e novembro em Cascavel, Ponta Grossa e Cruz Alta, contra 82–86 cenas da L1C. A partir de 2019 as duas coleções têm o mesmo número de cenas. Antes de dez./2018 a ESA não processava o nível L2A para todo o globo. Com compósitos ralos, o limiar que igualaria a área à da PAM cai para 53 (2017) e 44 (2018), contra 74. A omissão é maior no PR (razão 0,64 e 0,55). Decisão: no artigo, o produto Sentinel fica em 2019–2025, e 2017–2018 entram como limitação documentada. Para essas safras, o mapa vem do Landsat (30 m): `lancar_serie_landsat.anos` foi reordenado para 2019 → 2017 → 2018 → 2023 → 2016…1985 → demais. Alternativa descartada por ora: refazer 2017–2018 com a L1C (TOA), o que exigiria treinar outro modelo, porque o atual foi treinado com reflectância de superfície.
+- **2022–2024 (só óptico): deriva moderada do limiar.** O limiar igualador fica entre 73 e 79, contra 84 calibrado em 2019. A área do modelo só óptico é muito sensível ao limiar: baixar o limiar de 84 para 60 aumenta a área em 50% a 67%, contra ~20% no modelo com radar.
+- **2025 (s2r): razão 0,80, limiar igualador 58.** Primeira safra com Sentinel-1C e S2C. A causa ainda não foi isolada.
+- **Perdas de lavoura não explicam a subestimação:** na PAM, a área colhida é praticamente igual à plantada (perda < 1% em quase todas as UFs e safras), portanto a PAM não registra frustrações de safra.
+- **Padrão espacial estrutural:** em todas as safras, a razão nos municípios com PAM ≥ 10 mil ha (0,56–0,94) é menor que nos demais (0,65–1,20). O mapa omite trigo nos polos produtores e superestima nos municípios com pouco trigo, sobretudo em SC (razão de 1,15 a 1,56 nas safras com radar), o que é coerente com os falsos positivos já analisados em `02_falsos_positivos.py`. É a regressão à média típica de mapas por limiar, e as estimativas por amostra (Olofsson) devem corrigir isso na área.
+
+**Interpretação da amostra de referência de 2019 feita pela IA (2026-12-20).** O primeiro intérprete foi um modelo de linguagem multimodal (campo `interprete` = "IA"), seguindo o protocolo e sem ver o estrato, a probabilidade nem o SICOR. A interpretação usou painéis gerados por `08_validacao/08_paineis_interpretacao.py`: série do NDVI (S2 SR + Cloud Score+), série do VH e compósitos mensais de mai a nov em cor verdadeira e falsa cor, numa janela de 640 m (`paineis_s2r_2019/`, `series_s2r_2019.parquet`). Rótulos com notas em `ref_s2r_2019_interpretacao_ia.csv`, copiados para `ref_s2r_2019_interpretacao.csv`. Contagem: 241 cereal_colhido, 125 nao_agricola, 37 cobertura, 24 sem_inverno, 15 indefinido. Confiança: 79 pontos com 1, 194 com 2 e 169 com 3.
+- **Nível trigo** (cereal colhido E gleba de trigo do SICOR no ponto; subconjunto não aleatório, n = 224): área estimada de 1,83 ± 0,34 Mha (PAM: 1,85 Mha; mapa: 1,70 Mha), acurácia do usuário 0,89 ± 0,11, do produtor 0,82 ± 0,13, acurácia global 0,99.
+- **Nível cereal (principal), por ora implausível:** acurácia do usuário 0,98 ± 0,02, mas acurácia do produtor 0,28 ± 0,07 e área de cereal colhido de 5,9 ± 1,5 Mha, contra cerca de 2,4 Mha somando trigo, aveia branca, cevada e triticale no domínio. Causa: 14 pontos rotulados como cereal_colhido caíram nos estratos 3 (13 pontos) e 4 (1 ponto). Cada um pesa 0,2–0,3 Mha, quase todos têm p_trigo < 25 e nenhum tem gleba. O mais provável é que sejam aveia de cobertura ou pastejo confundidos com cereal colhido, o limite da interpretação visual já previsto no protocolo. Sensibilidade: só confiança 3 → área 3,0 Mha e acurácia do produtor 0,56.
+- **Falha de desenho exposta:** os estratos 3 (19,8 Mha) e 4 (29 Mha) têm 100 e 92 pontos, então cada erro de rótulo neles move a área em 0,2–0,3 Mha. Para o artigo, convém aumentar a amostra do estrato 3 (≥ 300 pontos), ou subdividi-lo pela probabilidade (p 10–29 × p < 10), antes da revisão final.
+- **Pendente (segundo intérprete humano):** `ref_s2r_2019_revisao.csv` reúne 128 pontos, todos sem o estrato: os 44 iniciais (controle de qualidade de 10% para o kappa), os 79 com confiança 1 e os 14 cereais fora do estrato de trigo, misturados aos demais para não revelar o estrato. As divergências serão resolvidas em consenso antes das estimativas finais. No artigo, declarar que o intérprete 1 foi um modelo de IA e reportar a concordância com o intérprete humano.
+
+**Regra fenológica calibrada nas glebas do SICOR para a referência (2026-12-20).** Scripts `08_validacao/09_series_pontos_regra.py` (séries por ponto, iguais às dos painéis, para 4.225 glebas de 2019, 2.400 pontos de fundo e 442 pontos da amostra) e `10_regra_referencia.py` (métricas fenológicas e árvore de profundidade 3, validada em blocos de 50 km). Saídas `regra_2019_*.parquet/csv/txt` e `ref_s2r_2019_regra.csv`.
+- Fora do ajuste: o pousio do MapBiomas, que mostra ciclo de inverno no ponto (rótulo não confiável; a regra o chama de cereal em 49% dos casos), e a canola, igual aos cereais no NDVI (a regra a chama de cereal em 96% dos casos; área pequena, declarada).
+- Regra: cereal se a amplitude desde a emergência é > 0,44, o pico vem até ~9/out e a queda ocorre depois de ~27/jul. Validação por blocos: acerto 0,87, kappa 0,74, F1 0,89; sensibilidade 0,85 no trigo, 0,93 na cevada e 0,75 na aveia; especificidade 0,90 no milho safrinha, 0,79 nas hortaliças irrigadas e ~1,0 em pastagem, campo e floresta.
+- Concordância com a interpretação visual (IA) nos 442 pontos: 0,90 (kappa 0,80).
+- **A cobertura não é desprezível na amostra:** a regra (e a IA) acha ciclo de inverno do tipo cereal em 22 dos 100 pontos do estrato 3. Com a regra como referência, a área de "cereal" fica em 7,8 ± 1,8 Mha, contra 2,38 Mha de cereais de grão na PAM (trigo 1,85, aveia 0,40, cevada 0,11, triticale e centeio 0,02). A diferença, ~5 Mha, é compatível com aveia preta e azevém de cobertura no sistema de plantio direto. Ignorar a cobertura derruba a acurácia do produtor para ~0,2. O teste da velocidade da queda do NDVI (maturação gradual × dessecação) não separou as classes, porque a revisita útil do S2 com nuvens dá resolução de 15–25 dias.
+- Conclusão: as imagens (regra ou olho) separam bem "trigo mapeado × ciclo sem cereal" nos estratos 1 e 2 (comissão), mas não separam cereal de grão de cobertura nos estratos 3 e 4 (omissão e área). Opções em decisão com o usuário.
+
+**Validação do artigo reorganizada: caminho A (2026-12-20, aprovado pelo usuário).** Desenho em `08_validacao/desenho_validacao_artigo.md`; script único `08_validacao/11_validacao_artigo.py` (tabelas `artigo_T1..T4`).
+- A comissão vem da amostra probabilística (estrato 1), com a regra do SICOR como referência e a interpretação visual como segunda opinião; os 15 pontos divergentes vão para a adjudicação humana. A outros cereais mapeados como trigo cabem 5,7% da área mapeada (taxa fora da dobra × PAM).
+- A omissão e a confusão entre culturas vêm das glebas do SICOR fora da dobra espacial; a área, da PAM.
+- A amostra não estima omissão nem área, porque as imagens não separam cereal de grão de cobertura (~5,4 Mha de diferença), o que é apresentado como achado.
+- A canola fica declarada como desconsiderada. O uso de IA na interpretação inicial é declarado.
+
+**Adjudicação humana concluída (2026-12-20).** O usuário (agrônomo) decidiu os 15 pontos do estrato 1 em que a regra e a interpretação visual divergiam (`ref_s2r_2019_adjudicacao.csv`): 12 cereal, 2 não cereal (0220, região de arroz; 0336, outra cultura) e 1 indefinido (0372). A maioria das divergências vinha de pontos com subida do NDVI desde a emergência de 0,34–0,43, logo abaixo do limiar da regra (0,44), em talhões que não estavam em solo nu antes do plantio. Resultado final (T1): acurácia do usuário para cereal de inverno colhido de 0,987 (147/149; IC 95% exato de Clopper-Pearson 0,952–0,998). Descontados os outros cereais mapeados como trigo (5,7% da área), a acurácia do usuário do trigo fica em ~0,93 (0,90–0,94). O `11_validacao_artigo.py` deixou de regravar a lista de adjudicação quando o arquivo de decisões existe.
+
+**2025 e Landsat (2026-12-20).** O usuário decidiu esperar a série Landsat para 2017–2018 antes de fechar o artigo. A subestimação de 2025 (razão 0,80) não será corrigida: ela entra na Discussão com as causas possíveis (rascunho em `artigo/notas_discussao.md`). Evidências: o calendário declarado no SICOR é normal; o NDVI das glebas de trigo ficou mais baixo em jul e mais alto em out (fenologia lenta frente à janela climatológica); a revocação fora da dobra caiu para 0,815 (com radar) e 0,47 (só óptico); o radar passou do S1B para o S1C, com passagens ascendentes; houve três S2; o limiar que igualaria a área à da PAM é 58; a queda ocorre nas três UFs.
+
+**Escopo final: um único artigo (2026-12-20, decisão do usuário).** O projeto tem um só artigo: domínio S1 (PR, RS, SC), safras 2017–2025, com Sentinel-2 e Sentinel-1 e o Landsat só como ponte em 2017–2018 e comparação em 2019 (`artigo/escopo.md`). Foram apagados os itens de outras ideias:
+- arquivos: `planejamento.md` (proposta nacional; recuperável no git), `05_classificacao/02_teste_centragem_safra.py`, `04_transferencia_sensores.py`, `13_distancia_temporal.py` (teste A), `08_validacao/05_teste_b_plataformas.py` (teste B) e as saídas deles;
+- pastas e figuras: `06_retroacao/`, `07_fenologia/` e as figuras de escopo nacional, SP e MG (fig02 a fig05, fig08, `etapa1_anomalias_estrato`).
+- execução: a série Landsat ficou restrita a 2017–2019 (`lancar_serie_landsat.anos` = 2017, 2018), e o `pos_safra` deixou de fazer o teste B e o Landsat 1985–2016.
+- O registro acima é mantido como histórico.
+
+**Análises complementares para o artigo (2026-12-20)**, a partir da revisão simulada (`artigo/revisao_simulada/`):
+- **Recalibração anual do limiar pelo SICOR** (`12_recalibracao_anual.py`): o limiar de cada safra é o que dá, nas glebas da própria safra fora da dobra, a mesma revocação de 2019. Sem usar a PAM, o desvio mediano da área cai de 20,5% para 6,0% (razão 0,92–1,07), com mais aveia e cevada mapeadas como trigo.
+- **Omissão em todas as glebas declaradas** (`13_omissao_glebas.py`):
+  - revocação de 0,75 (todas) a 0,87 (coerentes) em 2019;
+  - 59–63% das glebas de 2017–2018 não são coerentes (dados escassos);
+  - o tamanho do talhão pesa pouco;
+  - IC de Wilson na T2 (`artigo_T2_oof_ic.csv`).
+- **Clima** (`14_clima_safras.py`, ERA5-Land): 2025 foi o inverno mais frio da série nas lavouras (−1,1 a −1,2 °C jun–out; −170 a −185 graus-dia) e chuvoso no RS e em SC, o que sustenta a causa "ciclo lento". A emergência de 2025 não é atípica.
+- **PAM × Conab** (`15_conab.py`): diferem 1–3% no Sul, logo a referência não explica a deriva.
+- **Censo 2017** (`16_censo_cobertura.py`): a cobertura de ~5,4 Mha equivale a 45% dos 11,9 Mha em plantio direto.
+- **Importância das variáveis** (`05_classificacao/14_importancia_variaveis.py`): `delta_NDVI` é a de maior ganho, a mesma métrica da regra de referência (dependência a declarar); o radar soma 33% do ganho no modelo com radar.
+- **Correções:**
+  - a troca do radar não é causa principal em 2025: com radar a revocação cai pouco, só óptico cai para 0,47;
+  - a conta de coerência UA/r × razão de área não fecha com a revocação fora da dobra (implica r ≈ 0,93 > 0,87). Explicações: validação em blocos pessimista para o mapa final, ou UA do trigo menor.
+- Rascunho da Discussão em `artigo/notas_discussao.md`.
+- Assets GEE `mapa_2001`, `mapa_2005` e `mapa_2009` (240 imagens do teste B) apagados com a aprovação do usuário; cota: 164,6/250 GiB.
+
+**Figuras do artigo (2026-12-20).** `09_figuras/figuras_artigo.py` e `figura03_mapa.py` geram em `09_figuras/artigo/` as nove figuras do texto e uma suplementar, em inglês (RSASE), só PNG a 300 dpi (pedido do usuário). Paleta validada da fase anterior. Lista no `09_figuras/README.md`. As figuras do RF por gleba (fig06–fig16 da raiz) ficam como material de desenvolvimento ou suplementar. O fluxograma antigo (fig01, em português e com o escopo nacional) foi apagado. Falta incluir o Landsat de 2017–2018 nas fig05b e fig06.
+
+**Revista e manuscrito (2026-12-21, decisão do usuário).** A revista-alvo passou a ser a Environmental Monitoring and Assessment (Springer). O manuscrito está em `artigo/manuscrito/` (classe `sn-jnl`, referências em APA; `latexmk -pdf main.tex`), com a estrutura, as legendas das figuras e as declarações exigidas. As figuras foram refeitas para a Springer (84 e 174 mm, Arial). Os mapas ganharam graticulado, seta do norte, escala gráfica, países vizinhos e mapa de localização (`09_figuras/cartografia.py`), além de uma rampa sequencial própria para a área de trigo e de uma divergente centrada em 1 para a razão mapa/PAM. A nova fig10 mostra a fração da área municipal mapeada como trigo nas nove safras (limiar anual). A fig03 passou a usar células de 1 km. As figuras da fase de desenvolvimento foram para `09_figuras/desenvolvimento/`, e o mapa do escopo antigo (com SP e MG) foi retirado.

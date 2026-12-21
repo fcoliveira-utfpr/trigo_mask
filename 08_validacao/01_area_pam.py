@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[1]
-CLIMA = "projects/mapbiomas-brazil/assets/TRIGO/climatologia_plantio_municipio"
+CLIMA = "projects/fcoliveira/assets/TRIGO/climatologia_plantio_municipio"
 SAIDA = RAIZ / "dados" / "intermediarios" / "classificacao"
 LIMIARES = list(range(40, 86))
 
@@ -33,9 +33,29 @@ def municipios_s1() -> list[int]:
     return d.loc[d["estrato"].eq("S1"), "cod_mun"].astype(int).tolist()
 
 
+def pam_trigo() -> pd.DataFrame:
+    """PAM bruta (tabela 1612, 1985–2025): área plantada do trigo; nas safras sem ela (1985–87), a colhida."""
+    p = pd.read_parquet(RAIZ / "dados" / "brutos" / "pam" / "pam_1612_municipios.parquet")
+    p = p[p["produto"].eq("trigo") & p["variavel"].isin(["area_plantada_ha", "area_colhida_ha"])]
+    p = p.pivot_table(index=["cod_mun", "ano"], columns="variavel", values="valor", observed=True).reset_index()
+    p["area_plantada_ha"] = p["area_plantada_ha"].fillna(p["area_colhida_ha"]).fillna(0)
+    uf = pd.read_parquet(RAIZ / "dados" / "brutos" / "ibge" / "municipios.parquet")[["cod_mun", "uf", "cod_rgi"]]
+    return p.merge(uf, on="cod_mun", how="left")[["cod_mun", "ano", "uf", "cod_rgi", "area_plantada_ha"]]
+
+
+def listar(pasta: str) -> list[dict]:
+    out, pagina = [], None
+    while True:
+        r = ee.data.listAssets({"parent": pasta, **({"pageToken": pagina} if pagina else {})})
+        out += r.get("assets", [])
+        pagina = r.get("nextPageToken")
+        if not pagina:
+            return out
+
+
 def exportar(ano: int, versao: str, parcial: bool = False) -> None:
-    pasta = f"projects/mapbiomas-brazil/assets/TRIGO/mapa_{ano}"
-    ids = [a["id"] for a in ee.data.listAssets({"parent": pasta})["assets"]
+    pasta = f"projects/fcoliveira/assets/TRIGO/mapa_{ano}"
+    ids = [a["id"] for a in listar(pasta)
            if a["type"] == "IMAGE" and a["name"].split("/")[-1].startswith(f"p_trigo_{versao}_{ano}_")]
     print(f"{len(ids)} blocos")
     col = ee.ImageCollection([ee.Image(i) for i in ids])
@@ -61,9 +81,9 @@ def exportar(ano: int, versao: str, parcial: bool = False) -> None:
 
 def analisar(ano: int, versao: str, parcial: bool = False) -> None:
     sufixo = "_previa" if parcial else ""
-    fc = ee.FeatureCollection(f"projects/mapbiomas-brazil/assets/TRIGO/mapa_{ano}/area_municipal_{versao}{sufixo}")
+    fc = ee.FeatureCollection(f"projects/fcoliveira/assets/TRIGO/mapa_{ano}/area_municipal_{versao}{sufixo}")
     m = pd.DataFrame([f["properties"] for f in fc.getInfo()["features"]])
-    pam = pd.read_parquet(RAIZ / "dados" / "intermediarios" / "pam" / "painel_trigo.parquet")
+    pam = pam_trigo()
     pam = pam[(pam["ano"] == ano) & pam["cod_mun"].isin(municipios_s1())][["cod_mun", "uf", "area_plantada_ha"]]
     d = pam.merge(m, on="cod_mun", how="inner" if parcial else "left").fillna({c: 0 for c in m.columns})
     d.to_csv(SAIDA / f"area_pam_{versao}_{ano}{sufixo}.csv", index=False)
@@ -93,7 +113,7 @@ def analisar(ano: int, versao: str, parcial: bool = False) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ano", type=int, default=2019)
-    ap.add_argument("--versao", default="s2r", choices=["s2", "s2r"])
+    ap.add_argument("--versao", default="s2r", choices=["s2", "s2r", "ls"])
     ap.add_argument("--exportar", action="store_true")
     ap.add_argument("--parcial", action="store_true")
     args = ap.parse_args()

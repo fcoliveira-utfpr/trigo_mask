@@ -1,0 +1,180 @@
+%% Manuscript for Environmental Monitoring and Assessment (Springer Nature)
+%% Class: sn-jnl (Springer Nature LaTeX template), APA reference style (journal requirement).
+%% Build: latexmk -pdf main.tex
+%% Figures are produced by ../../09_figuras/figuras_artigo.py and ../../09_figuras/figura03_mapa.py
+\documentclass[pdflatex,sn-apa]{sn-jnl}
+
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\graphicspath{{../../09_figuras/artigo/}}
+
+\raggedbottom
+
+\begin{document}
+
+\title[Annual wheat mapping in southern Brazil from rural credit records]{Annual wheat maps for southern Brazil (2017--2025) trained on rural credit records: accuracy, area agreement and between-season drift}
+
+\author*[1]{\fnm{Fabrício Correia} \sur{de Oliveira}}\email{}
+\affil*[1]{\orgname{Universidade Tecnológica Federal do Paraná (UTFPR)}, \orgaddress{\country{Brazil}}}
+
+%% Abstract: 150--250 words; state the novelty with respect to current knowledge (journal instructions).
+\abstract{%
+\textbf{[To be written: 150--250 words.]}
+Context: wheat statistics in Brazil are municipal survey estimates (PAM, Conab) without spatial detail.
+Approach: field polygons declared in the rural credit system (SICOR) as training labels; Sentinel-2 (and Sentinel-1 where available) phenological composites; per-pixel XGBoost; spatial block cross-validation; annual threshold recalibrated on SICOR fields without using official statistics.
+Results: commission from a stratified probability sample (2019); omission and crop confusion out-of-fold for every season; area agreement with PAM by municipality, region and state; drivers of the 2025 underestimation.
+Novelty: a nine-season, 10-m wheat map for Paraná, Santa Catarina and Rio Grande do Sul that is calibrated each year from public administrative records, not from the statistics it is compared with.}
+
+\keywords{winter cereals, Sentinel-2, Sentinel-1, SICOR, crop area statistics, XGBoost}
+
+\maketitle
+
+%% ============================================================================================
+\section{Introduction}\label{sec:intro}
+%% - Wheat in southern Brazil: >90% of national area in PR, SC, RS; import dependence; area swings with prices and climate.
+%% - Official statistics (IBGE PAM, Conab) are survey-based, municipal at best, and published with delay.
+%% - Remote-sensing crop maps need labels; Brazil has a public, georeferenced administrative source (SICOR field polygons).
+%% - Winter cereals (wheat, oats, barley, triticale) share phenology: the main mapping difficulty.
+%% - Gap: no multi-season, field-scale wheat map for the region with design-based accuracy and an annual calibration
+%%   independent of the statistics used for comparison.
+%% - Objectives (numbered) and paper structure.
+
+%% ============================================================================================
+\section{Materials and methods}\label{sec:methods}
+
+\subsection{Study area}\label{sec:area}
+%% Domain: the three southern states; seasons 2017--2025; climate and sowing calendar (Fig. 1).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig01_study_area.png}
+\caption{Study area: Paraná (PR), Santa Catarina (SC) and Rio Grande do Sul (RS). Municipalities are coloured by mean wheat area in the IBGE Municipal Agricultural Production survey (PAM), 2017--2025; points are the SICOR wheat fields of the 2019 training sample. Inset: location in South America.}\label{fig:area}
+\end{figure*}
+
+\subsection{Reference data}\label{sec:dados}
+%% SICOR field polygons 2017--2025 (wheat, oats, barley, triticale, canola, second-season maize, irrigated winter crops);
+%% curation by temporal coherence of the winter cycle (Eq.~\ref{eq:coerencia}); MapBiomas Collection 10 background classes;
+%% PAM (municipal area), Conab (state area), Agricultural Census 2017 (no-till and winter cover), ERA5-Land.
+
+\subsection{Satellite data and phenological composites}\label{sec:sat}
+%% Sentinel-2 SR harmonized + Cloud Score+; Sentinel-1 GRD (VV, VH); six phase composites aligned to the municipal
+%% sowing window; phenological metrics (emergence, peak, maturity, NDVI amplitude).
+
+\subsection{Classification, calibration and threshold}\label{sec:cls}
+%% XGBoost wheat vs. other, per 10-m pixel; 5-fold spatial blocks of 50 km; isotonic calibration;
+%% (a) fixed threshold calibrated on PAM 2019; (b) annual threshold = largest t whose out-of-fold recall on the season's
+%% SICOR wheat fields matches the 2019 recall (no PAM).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig02_workflow.png}
+\caption{Workflow: inputs, mapping and validation.}\label{fig:fluxo}
+\end{figure*}
+
+\subsection{Accuracy and area assessment}\label{sec:validacao}
+%% Commission: stratified random sample, 2019 (n = 442), reference by a phenological rule derived from SICOR,
+%% visual interpretation and adjudication; estimators of Olofsson et al. (2014) and Stehman (2014); exact intervals.
+%% Omission and crop confusion: SICOR fields outside the training fold, per season (Wilson intervals).
+%% Area: municipality, intermediate region (RGI) and state vs. PAM; Conab as a second reference.
+%% Drivers of drift: data availability, radar, threshold and winter climate.
+
+%% ============================================================================================
+\section{Results}\label{sec:resultados}
+
+\subsection{Wheat map}\label{sec:mapa}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig03_map_2019.png}
+\caption{Wheat map of the 2019 season (Sentinel-2 + Sentinel-1). (a) Fraction of each 1-km cell mapped as wheat. (b, c) Details at 10~m over Sentinel-2 false-colour composites (August--September median; NIR, red, green) with mapped wheat outlined.}\label{fig:mapa}
+\end{figure*}
+
+\subsection{Accuracy}\label{sec:acuracia}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig04_accuracy.png}
+\caption{Accuracy. (a) User's accuracy of the wheat class in the 2019 probability sample for the three references (rule, visual, final), as winter cereal and as wheat; bars are exact 95\% intervals. (b) Out-of-fold wheat recall on SICOR fields per season, fixed and annual thresholds; the lower bound uses all declared fields. (c) Fraction of SICOR fields of other classes mapped as wheat, all seasons (Wilson 95\% intervals; n in parentheses).}\label{fig:acuracia}
+\end{figure*}
+
+\subsection{Agreement with official statistics}\label{sec:area_pam}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig05_area_vs_pam.png}
+\caption{Mapped area versus PAM. (a) Municipal wheat area in 2019 (calibration season). (b) Ratio of mapped to PAM area in the domain per season, fixed threshold (calibrated in 2019) and annual threshold (recalibrated on SICOR fields, without PAM); the shaded band is the Conab/PAM ratio. (c) Municipal ratio in 2019 for municipalities with at least 500~ha in PAM.}\label{fig:area_pam}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig06_area_by_state.png}
+\caption{Wheat area by state and season: PAM, Conab and the maps with fixed and annual thresholds.}\label{fig:area_uf}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig10_wheat_share_2017_2025.png}
+\caption{Share of municipal area mapped as wheat, 2017--2025 (annual threshold). Each panel gives the mapped total, the ratio to PAM, the sensors used and the threshold of the season.}\label{fig:safras}
+\end{figure*}
+
+\subsection{Between-season drift and the 2025 season}\label{sec:deriva}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig07_2025_drivers.png}
+\caption{Drivers of the 2025 underestimation. (a) June--October air temperature anomaly over SICOR wheat fields (ERA5-Land; reference 2017--2025). (b) Median NDVI of SICOR wheat fields, 2019--2024 (grey) and 2025. (c) Out-of-fold wheat recall, optical-only versus optical + radar models.}\label{fig:2025}
+\end{figure*}
+
+\subsection{Winter cover and model drivers}\label{sec:cobertura}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig08_winter_cover.png}
+\caption{Winter cover in the study area: grain winter cereals (PAM 2019), cereal-like winter cycles estimated from the 2019 sample, and no-till area (Agricultural Census 2017).}\label{fig:cobertura}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig09_feature_importance.png}
+\caption{Feature importance of the final model (relative XGBoost gain). (a) Spectral and radar indices by phenological phase. (b) Phenological metrics.}\label{fig:importancia}
+\end{figure*}
+
+%% ============================================================================================
+\section{Discussion}\label{sec:discussao}
+%% Source notes: ../notas_discussao.md
+%% 1. Between-season drift and annual recalibration from SICOR.
+%% 2. Causes of the 2025 underestimation: cold winter, optical (not radar) signal, threshold; reference data agree.
+%% 3. Omission and label coherence; field size.
+%% 4. Winter cover crops and the Census.
+%% 5. Dependence between map and reference (shared NDVI amplitude) and how the design handles it.
+%% 6. Limitations.
+
+%% ============================================================================================
+\section{Conclusions}\label{sec:conclusoes}
+%% Separate section (journal requirement).
+
+%% ============================================================================================
+\backmatter
+
+\bmhead{Supplementary information}
+Fig.~S1 (wheat recall by field size) and the scripts and tables listed in the data availability statement.
+
+\bmhead{Acknowledgements}
+%% To be completed.
+
+\section*{Declarations}
+\begin{itemize}
+\item \textbf{Funding:} [to be completed]
+\item \textbf{Competing interests:} The authors declare no competing interests.
+\item \textbf{Ethics approval and consent to participate:} Not applicable.
+\item \textbf{Consent for publication:} Not applicable.
+\item \textbf{Data availability:} SICOR, PAM, Conab, Census, Sentinel, MapBiomas and ERA5-Land data are public. The annual wheat maps and the intermediate tables will be deposited at [repository/DOI].
+\item \textbf{Code availability:} \url{https://github.com/fcoliveira-utfpr/trigo_mask}
+\item \textbf{Author contributions:} [to be completed]
+\item \textbf{Use of AI tools:} [to be completed by the authors, as required by the journal's editorial policy]
+\end{itemize}
+
+\nocite{olofsson2014,stehman2014,chen2016,gorelick2017,munozsabater2021,souza2020}% remove once cited in the text
+\bibliography{referencias}
+
+\end{document}

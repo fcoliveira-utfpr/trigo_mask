@@ -1,7 +1,7 @@
 """Fenologia sem o SICOR: custo de trocar a janela ancorada no plantio previsto por uma janela fixa.
 
 As variáveis do C1 (fases alinhadas à emergência + datas fenológicas) usavam a busca do pico do NDVI
-ancorada no plantio previsto da gleba (SICOR). No mapa por pixel e na retroação não há essa data, e a
+ancorada no plantio previsto da gleba (SICOR). No mapa por pixel não há essa data, e a
 fenologia precisa ser calculada com uma janela fixa (pico de 1/abr a 30/nov; colheita do radar após a
 emergência). Este script refaz as métricas com a janela fixa e compara o F1 do trigo (XGBoost C1c).
 
@@ -9,7 +9,7 @@ Rótulos: os mesmos (coerência da eq. 8 calculada com o plantio previsto, que �
 
 Janelas: ancorada no plantio previsto (referência), fixa (1/abr–30/nov) e municipal (climatologia do
 plantio do trigo, 01_sicor_glebas/04_climatologia_plantio.py).
-Versões: S2 só óptico, S2 + radar (safras com Sentinel-1) e Landsat (retroação; 2016–2025).
+Versões: S2 só óptico, S2 + radar (safras com Sentinel-1) e Landsat (ponte; 2017–2025).
 Saída: dados/intermediarios/classificacao/c1_janela_fixa.csv e
        dados/intermediarios/series/<ano>_S1/metricas_glebas_fixa.parquet
 

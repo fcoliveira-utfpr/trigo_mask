@@ -1,7 +1,7 @@
 """Sobe a climatologia municipal do plantio do trigo para o GEE (tabela de municípios com doy_plantio).
 
 Municípios de PR, RS, SC, SP e MG (escopo), geometria simplificada (500 m) e coordenadas com 4 casas
-(~10 m): a janela da fenologia não depende da precisão do limite, e o envio tem limite de 10 MB. Asset: projects/mapbiomas-brazil/assets/TRIGO/climatologia_plantio_municipio
+(~10 m): a janela da fenologia não depende da precisão do limite, e o envio tem limite de 10 MB. Asset: projects/fcoliveira/assets/TRIGO/climatologia_plantio_municipio
 
 Uso: python 01_sicor_glebas/05_climatologia_para_gee.py
 """
@@ -16,7 +16,7 @@ import geopandas as gpd
 import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[1]
-PASTA = "projects/mapbiomas-brazil/assets/TRIGO"
+PASTA = "projects/fcoliveira/assets/TRIGO"
 ASSET = f"{PASTA}/climatologia_plantio_municipio"
 UFS = {"41", "42", "43", "35", "31"}  # PR, SC, RS, SP, MG
 

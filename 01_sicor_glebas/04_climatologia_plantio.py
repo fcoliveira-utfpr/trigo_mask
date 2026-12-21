@@ -1,7 +1,7 @@
 """Climatologia municipal do plantio do trigo (SICOR), usada para ancorar a janela da fenologia por pixel.
 
-A busca do pico do NDVI ancorada no plantio previsto de cada gleba não é reproduzível no mapa nem na
-retroação. A alternativa é ancorá-la na mediana municipal do plantio do trigo, uma informação regional e
+A busca do pico do NDVI ancorada no plantio previsto de cada gleba não é reproduzível no mapa por
+pixel. A alternativa é ancorá-la na mediana municipal do plantio do trigo, uma informação regional e
 fixa (desvio entre safras da mediana municipal ~6,5 dias; IQR dentro do município ~13 dias).
 
 Plantio de cada gleba: meio da janela prevista (DT_INIC_PLANTIO a DT_FIM_PLANTIO), só glebas aptas de

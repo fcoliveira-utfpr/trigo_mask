@@ -1,10 +1,10 @@
-"""Etapa (vii)/(viii) - C1 só Landsat (30 m) por gleba, 2017–2025: base do classificador da retroação.
+"""C1 só Landsat (30 m) por gleba, 2017–2025: base do classificador da ponte Landsat (safras 2017–2018).
 
 Mesmas glebas, rótulos e protocolo do C1 multissafra (01_c1_multissafra.py), trocando o Sentinel-2 pelo Landsat:
   - índices Landsat: NDVI, EVI, NDPI (vermelho/SWIR1, α = 0,74), LSWI, PSRI_nir = (vermelho − azul)/NIR
     (sem borda do vermelho) e NBR2 = (SWIR1 − SWIR2)/(SWIR1 + SWIR2), que substitui o NDRE;
     observação válida: frac_valida ≥ 0,8; datas repetidas (cenas sobrepostas) agregadas pela média;
-  - emergência, pico e maturação calculados na série Landsat (a retroação não tem Sentinel-2);
+  - emergência, pico e maturação calculados na série Landsat (o classificador Landsat não usa o Sentinel-2);
   - rótulos: os mesmos do C1 (classes de inverno só coerentes pela eq. 8 do Sentinel-2/Sentinel-1),
     porque o filtro é curadoria dos rótulos de treino e não depende do sensor que será classificado;
   - compósitos das 6 fases alinhados à emergência + datas fenológicas; XGBoost (C1c) e RF (C1a)

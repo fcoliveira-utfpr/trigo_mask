@@ -49,7 +49,7 @@ vp = _mod("vp", "02_gee_compositos/05_variaveis_pixel.py")
 cur = _mod("cur", "01_sicor_glebas/03_curadoria.py")
 
 COBERTURA = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
-CLIMA = "projects/mapbiomas-brazil/assets/TRIGO/climatologia_plantio_municipio"
+CLIMA = "projects/fcoliveira/assets/TRIGO/climatologia_plantio_municipio"
 CLASSES = {"pousio": ([39, 41], 1500), "pastagem": ([15], 400), "campo": ([12], 250), "floresta": ([3], 250)}
 DELTA_POUSIO = 0.15
 LOTE = 40

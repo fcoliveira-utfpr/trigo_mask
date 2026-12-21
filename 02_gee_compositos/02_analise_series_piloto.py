@@ -128,8 +128,8 @@ def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int
     """Métricas por gleba. `s2` é a série óptica (Sentinel-2 ou Landsat) com as colunas de `vars_s2`.
 
     janela_fixa: fenologia sem o plantio previsto do SICOR (busca do pico de 1/abr a 30/nov, mínimo
-    a partir de 1/mar; colheita pelo radar procurada após a emergência), reproduzível por pixel e na
-    retroação. A coerência (eq. 8) continua usando o plantio previsto, porque é curadoria dos rótulos.
+    a partir de 1/mar; colheita pelo radar procurada após a emergência), reproduzível por
+    pixel. A coerência (eq. 8) continua usando o plantio previsto, porque é curadoria dos rótulos.
     plantio_janela: {gid: data} que substitui o plantio previsto só na janela da fenologia e no início
     da busca da colheita pelo radar (ex.: climatologia municipal do plantio).
     """
@@ -142,6 +142,8 @@ def metricas(amostra: pd.DataFrame, s2: pd.DataFrame, s1: pd.DataFrame, ano: int
         gid = a["gid"]
         plantio = a["DT_INIC_PLANTIO"] + (a["DT_FIM_PLANTIO"] - a["DT_INIC_PLANTIO"]) / 2 \
             if pd.notna(a["DT_FIM_PLANTIO"]) else a["DT_INIC_PLANTIO"]
+        if pd.notna(plantio) and plantio.year < 1900:  # datas digitadas com erro no SICOR (ex.: ano 0001)
+            plantio = pd.NaT
         t_ref = plantio + pd.Timedelta(days=DIAS_PICO) if pd.notna(plantio) else pd.NaT
         d2 = s2g.get(gid, pd.DataFrame(columns=["data"] + vars_s2))
         for v in vars_s2:

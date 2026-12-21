@@ -8,7 +8,7 @@ Decisões de docs/decisoes.md ("Extensão a 2017–2025"):
 Validação (os blocos de 50 km recebem uma dobra fixa, igual em todas as safras, para que a mesma
 área nunca esteja no treino e no teste):
   "blocos"       treino em todas as safras, blocos da dobra k fora  -> mapas das safras com rótulos (2017+)
-  "safra+blocos" treino nas outras safras E fora dos blocos da dobra k -> retroação (safras sem rótulos)
+  "safra+blocos" treino nas outras safras E fora dos blocos da dobra k -> safras sem rótulos
 
 Ajuste do RF (min_samples_leaf × max_features) e do XGBoost (profundidade 4 ou 6, taxa 0,1) no esquema "blocos",
 só óptico; a melhor configuração de cada um segue para as demais avaliações.

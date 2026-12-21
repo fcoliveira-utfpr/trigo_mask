@@ -7,7 +7,7 @@ só para as coerentes (eq. 8 não é calculada para glebas fora da amostra; usa-
 Também: fração das glebas fora da máscara agrícola e glebas sem fenologia (p mascarado).
 
 Saída: dados/intermediarios/classificacao/piloto_<versao>_<ano>_<blocos>_avaliacao.csv (uma linha por gleba)
-Uso:   python 05_classificacao/09_avaliar_piloto.py --ano 2019 --blocos 98_164 101_169 [--versao s2|s2r]
+Uso:   python 05_classificacao/09_avaliar_piloto.py --ano 2019 --blocos 98_164 101_169 [--versao s2|s2r|ls]
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import pandas as pd
 from sklearn.metrics import f1_score, precision_score, recall_score
 
 RAIZ = Path(__file__).resolve().parents[1]
-PASTA = "projects/mapbiomas-brazil/assets/TRIGO/piloto"
+PASTA = "projects/fcoliveira/assets/TRIGO/piloto"
 SAIDA = RAIZ / "dados" / "intermediarios" / "classificacao"
 
 
@@ -49,7 +49,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ano", type=int, default=2019)
     ap.add_argument("--blocos", nargs="+", required=True)
-    ap.add_argument("--versao", default="s2", choices=["s2", "s2r"])
+    ap.add_argument("--versao", default="s2", choices=["s2", "s2r", "ls"])
     args = ap.parse_args()
     ee.Initialize(project="mapbiomas-brazil")
     rot = gpd.read_parquet(RAIZ / "dados" / "intermediarios" / "sicor" / "rotulos" / f"rotulos_sicor_{args.ano}.parquet")

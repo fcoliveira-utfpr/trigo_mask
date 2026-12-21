@@ -21,7 +21,7 @@ import requests
 from PIL import Image
 
 RAIZ = Path(__file__).resolve().parents[1]
-PASTA = "projects/mapbiomas-brazil/assets/TRIGO/piloto"
+PASTA = "projects/fcoliveira/assets/TRIGO/piloto"
 
 
 def main() -> None:

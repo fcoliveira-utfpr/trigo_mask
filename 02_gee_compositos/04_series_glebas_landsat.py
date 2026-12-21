@@ -1,7 +1,7 @@
-"""Etapa 3 (retroação) - Séries Landsat por gleba do SICOR no GEE, nas mesmas amostras do Sentinel-2.
+"""Séries Landsat por gleba do SICOR no GEE, nas mesmas amostras do Sentinel-2.
 
-Objetivo: treinar e avaliar, em 2017–2025, o classificador só com Landsat (30 m) que será aplicado às
-safras sem glebas (2000–2016, etapa viii), e comparar Landsat × Sentinel-2 nas mesmas glebas (E1).
+Objetivo: treinar e avaliar o classificador só com Landsat (30 m), usado como ponte nas safras de 2017 e 2018
+(Sentinel-2 SR escasso antes de dez/2018), e comparar Landsat × Sentinel-2 nas mesmas glebas em 2019.
 
 Landsat Coleção 2, nível 2, Tier 1 (LT05, LE07, LC08, LC09):
   reflectância = DN · 0,0000275 − 0,2; bandas harmonizadas com nomes comuns

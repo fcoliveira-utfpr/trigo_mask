@@ -1,6 +1,7 @@
-"""Figuras de resultados do projeto (gráficos, mapas, heatmaps e fluxograma).
+"""Figuras da fase de desenvolvimento (material suplementar; em português) e base comum das figuras do artigo
+(paleta, malhas do IBGE em cache, projeção Albers).
 
-Lê apenas resultados já salvos em dados/intermediarios/ e grava PNG (200 dpi) em 09_figuras/.
+Lê apenas resultados já salvos em dados/intermediarios/ e grava PNG (200 dpi) em 09_figuras/desenvolvimento/.
 Cada figura é independente: se os dados de uma figura ainda não existirem, ela é pulada.
 Rodar de novo a cada etapa concluída.
 
@@ -13,7 +14,7 @@ Cores de contraste < 3:1 sempre acompanhadas de rótulo direto.
 
 Uso:
   python 09_figuras/gerar_figuras.py            # todas
-  python 09_figuras/gerar_figuras.py fig02 fig05  # só algumas (pelo prefixo)
+  python 09_figuras/gerar_figuras.py fig10 fig14  # só algumas (pelo prefixo)
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Patch
 RAIZ = Path(__file__).resolve().parents[1]
 INT = RAIZ / "dados" / "intermediarios"
 BRUTOS = RAIZ / "dados" / "brutos"
-SAIDA = RAIZ / "09_figuras"
+SAIDA = RAIZ / "09_figuras" / "desenvolvimento"
 
 ESCOPO = ["PR", "RS", "SC", "SP", "MG"]
 UF_COR = {"PR": "#2a78d6", "RS": "#eb6834", "SC": "#1baf7a", "SP": "#eda100", "MG": "#e87ba4", "Demais UFs": "#898781"}
@@ -135,223 +136,6 @@ def rotulos_uf(ax, textos: dict[str, str]) -> None:
                     color=TINTA, bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="none", alpha=0.85))
 
 
-# ------------------------------------------------------------------ fig01 fluxograma
-def fig01_fluxograma() -> None:
-    fig, ax = plt.subplots(figsize=(11, 8.2))
-    ax.set_xlim(0, 11)
-    ax.set_ylim(0, 10.6)
-    ax.set_axis_off()
-
-    def caixa(x, y, w, h, texto, estilo="pendente", fs=8.2, bold=False):
-        cores = {"concluido": ("#2a78d6", "white", "#2a78d6"), "andamento": ("#cde2fb", TINTA, "#2a78d6"),
-                 "pendente": ("white", TINTA2, EIXO), "dado": ("#f0efec", TINTA, EIXO), "nota": ("white", TINTA2, "white")}
-        fc, tc, ec = cores[estilo]
-        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.02,rounding_size=0.12",
-                                    fc=fc, ec=ec, lw=1.2))
-        ax.text(x + w / 2, y + h / 2, texto, ha="center", va="center", fontsize=fs, color=tc,
-                fontweight="bold" if bold else "normal", wrap=True)
-
-    def seta(x0, y0, x1, y1):
-        ax.add_patch(FancyArrowPatch((x0, y0), (x1, y1), arrowstyle="-|>", mutation_scale=10,
-                                     color=MUDO, lw=1.0, shrinkA=2, shrinkB=2))
-
-    ax.text(1.35, 10.35, "Dados", ha="center", fontsize=10, fontweight="bold")
-    ax.text(5.0, 10.35, "Etapas do método", ha="center", fontsize=10, fontweight="bold")
-    ax.text(9.05, 10.35, "Resultados até agora", ha="center", fontsize=10, fontweight="bold")
-
-    dados = [("PAM/IBGE (SIDRA 1612)\nmalha e localidades IBGE", 9.35), ("SICOR/BCB\noperações + glebas", 8.25),
-             ("Sentinel-2 SR\n+ Cloud Score+", 6.95), ("Sentinel-1 GRD\n(VV, VH)", 5.85),
-             ("Landsat, HLS, MODIS", 2.95), ("Amostra de referência\n(interpretação visual)", 0.35)]
-    for txt, y in dados:
-        caixa(0.2, y, 2.3, 0.8, txt, "dado")
-
-    etapas = [("(i) PAM e domínio de mapeamento", 9.45, "concluido"),
-              ("(ii) Curadoria das glebas do SICOR", 8.35, "concluido"),
-              ("(iii–iv) Séries, compósitos e variáveis\nS2 + S1 por gleba", 7.0, "andamento"),
-              ("(v) Separabilidade J-M por fase", 5.95, "andamento"),
-              ("(vi) Seleção de fases e variáveis", 4.95, "andamento"),
-              ("(vii) Classificação C0–C4\ncalibração, priores, pós-proc.", 3.85, "pendente"),
-              ("(viii) Retroação 2000–2016", 2.95, "pendente"),
-              ("(ix) Fenologia (emergência,\npico, maturação, colheita)", 1.95, "pendente"),
-              ("(x) Validação: gleba, amostra\nprobabilística, área (PAM/CONAB)", 0.75, "pendente")]
-    alt = {0: 0.7, 2: 0.8, 5: 0.8, 7: 0.8, 8: 0.8}
-    ys = []
-    for i, (txt, y, est) in enumerate(etapas):
-        h = alt.get(i, 0.6)
-        caixa(3.2, y, 3.6, h, txt, est, bold=(est != "pendente"))
-        ys.append((y, h))
-    for (y0, h0), (y1, h1) in zip(ys[:-1], ys[1:]):
-        seta(5.0, y0, 5.0, y1 + h1)
-    for (_, yd), ye in zip(dados[:4], [0, 1, 2, 2]):
-        y, h = ys[ye]
-        seta(2.5, yd + 0.4, 3.2, y + h / 2)
-    seta(2.5, 2.95 + 0.4, 3.2, ys[6][0] + 0.3)
-    seta(2.5, 0.35 + 0.4, 3.2, ys[8][0] + 0.4)
-
-    notas = [("Escopo PR, RS, SC, SP, MG = 97,5% da área\n(2021–25); domínio retém ~100%", 9.45),
-             ("307 mil glebas de trigo aptas (2016–26);\n97% passam nos filtros; Cerrado sem rótulos", 8.35),
-             ("Pilotos 2019, 2021, 2023, 2025 (S1):\n~4.200 glebas/safra; emergência ≈ plantio + 11 d", 7.0),
-             ("Trigo × cevada ≤ 0,62 por fase;\n1,69 com fases + radar (mesmos blocos)", 5.95),
-             ("RF por gleba: F1 = 0,85 (2019);\nradar +0,05; espigamento é a melhor fase", 4.95),
-             ("Sentinel-1 ausente no Sul em 2022–24:\nessas safras serão só ópticas", 3.85)]
-    for txt, y in notas:
-        caixa(7.2, y, 3.7, 0.7 if y != 7.0 else 0.8, txt, "nota", fs=7.6)
-        ax.plot([6.8, 7.2], [y + 0.35, y + 0.35], color=GRADE, lw=1, ls=":")
-
-    caixa(7.6, 0.75, 2.9, 1.6, "Produtos: mapas anuais de trigo\n(30 m; 10 m desde 2017), probabilidade,\n"
-          "datas fenológicas, área municipal\ncorrigida com IC, código aberto", "dado", fs=7.6)
-    seta(6.8, ys[8][0] + 0.4, 7.6, 1.55)
-
-    ax.legend(handles=[Patch(fc="#2a78d6", ec="#2a78d6", label="Concluída"),
-                       Patch(fc="#cde2fb", ec="#2a78d6", label="Em andamento (piloto)"),
-                       Patch(fc="white", ec=EIXO, label="Pendente")],
-              loc="lower left", bbox_to_anchor=(0.0, -0.05), ncol=3, fontsize=8)
-    ax.set_title("Fluxo metodológico do mapeamento anual do trigo e situação das etapas", loc="left", pad=14)
-    salvar(fig, "fig01_fluxograma_metodo")
-
-
-# ------------------------------------------------------------------ fig02 mapa da área municipal
-def fig02_mapa_area_municipal() -> None:
-    p = painel()
-    media = p[p["ano"].between(2021, 2025)].groupby("cod_mun")["area_plantada_ha"].apply(lambda s: s.fillna(0).sum() / 5)
-    m = municipios().merge(media.rename("area").reset_index(), on="cod_mun", how="left").fillna({"area": 0})
-    limites = [0, 1, 500, 2000, 5000, 15000, 1e9]
-    cores = [FUNDO, AZUL[1], AZUL[2], AZUL[3], AZUL[5], AZUL[6]]
-    cmap, norm = ListedColormap(cores), BoundaryNorm(limites, len(cores))
-    a = area_uf_ano().loc[2021:2025].sum()
-    part = (a / a.sum())
-
-    fig, axs = plt.subplots(1, 2, figsize=(12, 7), gridspec_kw={"width_ratios": [0.75, 1.25]})
-    for ax, zoom in zip(axs, (False, True)):
-        m.plot(ax=ax, column="area", cmap=cmap, norm=norm, linewidth=0)
-        limites_escopo(ax)
-        if zoom:
-            enquadrar(ax)
-            rotulos_uf(ax, {uf: f"{uf} {fmt_pct(part[uf], 0)}" for uf in ESCOPO})
-        else:
-            ax.set_axis_off()
-            ax.set_title("Brasil", loc="left")
-    axs[1].set_title(f"Escopo (contorno preto): PR, RS, SC, SP e MG = {fmt_pct(part[ESCOPO].sum())} da área",
-                     loc="left")
-    nomes = ["sem trigo", "1–500", "500–2.000", "2.000–5.000", "5.000–15.000", "> 15.000"]
-    fig.legend(handles=[Patch(fc=c, ec=EIXO, lw=0.5, label=n) for c, n in zip(cores, nomes)],
-               title="Área plantada média de trigo, 2021–2025 (ha)", loc="lower center", ncol=6,
-               bbox_to_anchor=(0.5, 0.02))
-    fig.suptitle("Distribuição municipal do trigo no Brasil (PAM/IBGE)", x=0.01, ha="left", fontsize=12)
-    salvar(fig, "fig02_mapa_area_trigo_municipios")
-
-
-# ------------------------------------------------------------------ fig03 Pareto por UF
-def fig03_pareto_uf() -> None:
-    a = area_uf_ano().loc[2021:2025].sum()
-    s = a / a.sum()
-    # UFs do escopo primeiro (ordem decrescente), depois as demais
-    top = pd.concat([s[ESCOPO].sort_values(ascending=False), s.drop(ESCOPO).sort_values(ascending=False).head(5)])
-    acum = top.cumsum()
-    fig, ax = plt.subplots(figsize=(8.5, 4.2))
-    x = np.arange(len(top))
-    cores = [UF_COR.get(u, UF_COR["Demais UFs"]) for u in top.index]
-    ax.bar(x, 100 * top.values, color=cores, width=0.68, edgecolor=FUNDO, linewidth=2)
-    for i, v in enumerate(top.values):
-        if v > 0.15:
-            ax.text(i, 100 * v - 3, fmt_pct(v), ha="center", va="top", fontsize=8.5, color="white", fontweight="bold")
-        else:
-            ax.text(i, 100 * v + 1.2, fmt_pct(v), ha="center", fontsize=8, color=TINTA)
-    ax.plot(x, 100 * acum.values, color=TINTA, lw=2, marker="o", ms=5, zorder=3)
-    k = len(ESCOPO) - 1
-    ax.annotate(f"Escopo (5 UFs): {fmt_pct(acum.iloc[k])}", (k, 100 * acum.iloc[k]), xytext=(15, -32),
-                textcoords="offset points", fontsize=9, fontweight="bold",
-                arrowprops=dict(arrowstyle="-", color=TINTA2, lw=0.8))
-    ax.axvspan(-0.5, k + 0.5, color="#cde2fb", alpha=0.35, lw=0, zorder=0)
-    ax.text(len(top) - 1, 100 * acum.iloc[-1] - 7, "% acumulado", ha="right", fontsize=8, color=TINTA2)
-    ax.set_xticks(x, top.index)
-    ax.set_ylim(0, 108)
-    ax.set_ylabel("Participação na área plantada de trigo (%)")
-    ax.yaxis.grid(True)
-    ax.set_axisbelow(True)
-    ax.set_title("Participação das UFs na área de trigo, 2021–2025 (barras) e participação acumulada (linha)", loc="left")
-    salvar(fig, "fig03_pareto_area_uf")
-
-
-# ------------------------------------------------------------------ fig04 série por UF
-def fig04_series_uf() -> None:
-    p = area_uf_ano()
-    d = pd.DataFrame({uf: p[uf] for uf in ESCOPO})
-    d["Demais UFs"] = p.drop(columns=ESCOPO).sum(axis=1)
-    d = d / 1e3
-    fig, axs = plt.subplots(1, 2, figsize=(12, 4.3), gridspec_kw={"width_ratios": [1.6, 1]})
-    ax = axs[0]
-    ax.stackplot(d.index, d.T.values, colors=[UF_COR[c] for c in d.columns], edgecolor=FUNDO, linewidth=0.8)
-    base = d.cumsum(axis=1)
-    for c in d.columns:
-        y = base[c].iloc[-1] - d[c].iloc[-1] / 2
-        ax.text(d.index[-1] + 0.4, y, c, va="center", fontsize=8, color=TINTA)
-    ax.set_xlim(d.index[0], d.index[-1] + 2.2)
-    ax.set_ylabel("Área plantada (mil ha)")
-    ax.yaxis.grid(True); ax.set_axisbelow(True)
-    ax.set_title("Área plantada de trigo por UF, 2000–2025", loc="left")
-
-    ax = axs[1]
-    for c in ["SP", "MG", "Demais UFs"]:
-        ax.plot(d.index, d[c], color=UF_COR[c], lw=2)
-        ax.text(d.index[-1] + 0.4, d[c].iloc[-1], c, va="center", fontsize=8)
-    ax.set_xlim(d.index[0], d.index[-1] + 3.5)
-    ax.yaxis.grid(True); ax.set_axisbelow(True)
-    ax.set_ylabel("Área plantada (mil ha)")
-    ax.set_title("Fora do Sul: SP e MG concentram a expansão", loc="left")
-    salvar(fig, "fig04_series_area_uf")
-
-
-# ------------------------------------------------------------------ fig05 expansão
-def fig05_mapa_expansao() -> None:
-    p = painel()
-    def media(a, b):
-        return p[p["ano"].between(a, b)].groupby("cod_mun")["area_plantada_ha"].apply(lambda s: s.fillna(0).sum() / (b - a + 1))
-    dif = (media(2021, 2025) - media(2010, 2014).reindex(media(2021, 2025).index, fill_value=0)).rename("dif")
-    m = municipios().merge(dif.reset_index(), on="cod_mun", how="left").fillna({"dif": 0})
-    limites = [-1e9, -5000, -1000, -100, 100, 1000, 5000, 1e9]
-    cores = [VERMELHO[3], VERMELHO[2], VERMELHO[0], CINZA_NEUTRO, AZUL[1], AZUL[3], AZUL[5]]
-    fig, ax = plt.subplots(figsize=(7.5, 7.8))
-    m.plot(ax=ax, column="dif", cmap=ListedColormap(cores), norm=BoundaryNorm(limites, len(cores)), linewidth=0)
-    limites_escopo(ax)
-    enquadrar(ax)
-    nomes = ["< −5.000", "−5.000 a −1.000", "−1.000 a −100", "−100 a 100", "100 a 1.000", "1.000 a 5.000", "> 5.000"]
-    ax.legend(handles=[Patch(fc=c, ec=EIXO, lw=0.5, label=n) for c, n in zip(cores, nomes)],
-              title="Variação da área média (ha)", loc="lower right")
-    ax.set_title("Variação da área de trigo: média 2021–2025 menos média 2010–2014", loc="left")
-    salvar(fig, "fig05_mapa_expansao_trigo")
-
-
-# ------------------------------------------------------------------ fig06 domínio no escopo
-def fig06_mapa_dominio() -> None:
-    dom = pd.read_csv(INT / "pam" / "dominio.csv")
-    dom = dom[dom["uf"].isin(ESCOPO)]
-    m = municipios()
-    m = m.assign(classe=np.where(m["cod_mun"].isin(dom.loc[dom["nucleo"], "cod_mun"]), "núcleo",
-                                 np.where(m["cod_mun"].isin(dom["cod_mun"]), "vizinho", "fora")))
-    m.loc[~m["uf"].isin(ESCOPO), "classe"] = "fora do escopo"
-    cores = {"fora do escopo": "#e9e8e3", "fora": FUNDO, "vizinho": AZUL[1], "núcleo": AZUL[4]}
-    a = painel()
-    a = a[a["ano"] >= 2000]
-    esc = a[a["uf"].isin(ESCOPO)]
-    ret = esc[esc["cod_mun"].isin(dom["cod_mun"])]["area_plantada_ha"].sum() / esc["area_plantada_ha"].sum()
-    fig, ax = plt.subplots(figsize=(7.5, 7.8))
-    for c, cor in cores.items():
-        sub = m[m["classe"] == c]
-        if len(sub):
-            sub.plot(ax=ax, color=cor, linewidth=0)
-    limites_escopo(ax)
-    enquadrar(ax)
-    n_nuc, n_dom = int(dom["nucleo"].sum()), len(dom)
-    rot = {"núcleo": f"núcleo: ≥ 50 ha em ≥ 2 safras ({n_nuc} mun.)", "vizinho": f"vizinhos de 1ª ordem ({n_dom - n_nuc} mun.)",
-           "fora": "fora do domínio", "fora do escopo": "UF fora do escopo"}
-    ax.legend(handles=[Patch(fc=cores[k], ec=EIXO, lw=0.5, label=v) for k, v in rot.items()], loc="lower right")
-    ret_txt = f"{np.floor(ret * 1e4) / 100:.2f}%".replace(".", ",")  # truncado: não arredondar para 100%
-    ax.set_title(f"Domínio de mapeamento no escopo: {n_dom:,} municípios, {ret_txt} da área de trigo 2000–2025".replace(",", "X", 1).replace("X", ".", 1),
-                 loc="left")
-    salvar(fig, "fig06_mapa_dominio_escopo")
-
-
 # ------------------------------------------------------------------ fig07 glebas SICOR
 def fig07_glebas_sicor() -> None:
     arqs = sorted((INT / "sicor" / "rotulos").glob("rotulos_sicor_*.parquet"))
@@ -398,30 +182,6 @@ def fig07_glebas_sicor() -> None:
     ax.spines[:].set_visible(False)
     ax.set_title("Área das glebas / área plantada da PAM (%)", loc="left")
     salvar(fig, "fig07_glebas_sicor_cobertura")
-
-
-# ------------------------------------------------------------------ fig08 mapa cobertura SICOR
-def fig08_mapa_cobertura_sicor() -> None:
-    arq = INT / "sicor" / "representatividade_municipal.csv"
-    if not arq.exists():
-        return
-    rep = pd.read_csv(arq)
-    rep = rep[rep["ano"].between(2017, 2024)].groupby("cod_mun")[["area_glebas_ha", "area_plantada_ha"]].sum()
-    rep["frac"] = np.where(rep["area_plantada_ha"] >= 8 * 50, rep["area_glebas_ha"] / rep["area_plantada_ha"], np.nan)
-    m = municipios().merge(rep["frac"].reset_index(), on="cod_mun", how="left")
-    lim = [0, 0.05, 0.15, 0.3, 0.5, 0.75, 10]
-    cores = AZUL[1:]
-    fig, ax = plt.subplots(figsize=(7.5, 7.8))
-    m[m["frac"].isna()].plot(ax=ax, color="#e9e8e3", linewidth=0)
-    m[m["frac"].notna()].plot(ax=ax, column="frac", cmap=ListedColormap(cores), norm=BoundaryNorm(lim, len(cores)), linewidth=0)
-    limites_escopo(ax)
-    enquadrar(ax)
-    nomes = ["< 5%", "5–15%", "15–30%", "30–50%", "50–75%", "> 75%"]
-    ax.legend(handles=[Patch(fc=c, ec=EIXO, lw=0.5, label=n) for c, n in zip(cores, nomes)]
-              + [Patch(fc="#e9e8e3", ec=EIXO, lw=0.5, label="< 50 ha/ano de trigo")],
-              title="Área das glebas / área da PAM", loc="lower right")
-    ax.set_title("Cobertura dos rótulos do SICOR por município, 2017–2024", loc="left")
-    salvar(fig, "fig08_mapa_cobertura_sicor")
 
 
 # ------------------------------------------------------------------ fig09 curvas por classe
@@ -708,8 +468,7 @@ def fig16_radar_por_safra() -> None:
     salvar(fig, "fig16_radar_por_safra")
 
 
-FIGURAS = [fig01_fluxograma, fig02_mapa_area_municipal, fig03_pareto_uf, fig04_series_uf, fig05_mapa_expansao,
-           fig06_mapa_dominio, fig07_glebas_sicor, fig08_mapa_cobertura_sicor, fig09_curvas_classe,
+FIGURAS = [fig07_glebas_sicor, fig09_curvas_classe,
            fig10_heatmap_jm, fig11_rf_fases, fig12_confusao, fig13_cobertura_s1, fig14_transferencia,
            fig15_datas_fenologicas, fig16_radar_por_safra]
 
