@@ -5,7 +5,7 @@
 com o trigo mapeado em contorno. Elementos cartográficos de cartografia.py; projeção EPSG:5880.
 Lê os blocos p_trigo_s2r_2019_* do GEE (ee.data.computePixels) e guarda os arrays em cache
 (09_figuras/artigo/cache_fig03.npz). Saída: 09_figuras/artigo/fig03_map_2019.png
-Uso: python 09_figuras/figura03_mapa.py [--refazer]
+Uso: python 09_figuras/figura03_mapa.py [--refazer | --zooms]
 """
 
 from __future__ import annotations
@@ -36,7 +36,8 @@ ANO, VERSAO = 2019, "s2r"
 CACHE = fa.SAIDA / "cache_fig03.npz"
 CRS = "EPSG:5880"                 # SIRGAS 2000 / Brazil Polyconic (m)
 CEL = 1000                        # célula da visão geral (m)
-ZOOMS = {"b": (-53.40, -24.98, "Cascavel, PR"), "c": (-53.62, -28.62, "Cruz Alta, RS")}
+# janelas de 8 km com mais trigo num raio de 60 km de Cascavel (PR) e de Cruz Alta (RS)
+ZOOMS = {"b": (-53.168, -24.952, "Western Paraná"), "c": (-53.919, -28.113, "NW Rio Grande do Sul")}
 LADO = 8000                       # lado do zoom (m)
 
 
@@ -107,6 +108,13 @@ def baixar() -> dict:
             total[i:i + a.shape[0], j:j + a.shape[1]] = a
             print(f"  visão geral: ladrilho {k + 1} de {len(tarefas)}", flush=True)
     out = {"frac": total, "geo": np.array([x0, y1, CEL])}
+    out.update(baixar_zooms(trigo))
+    np.savez_compressed(CACHE, **out)
+    return out
+
+
+def baixar_zooms(trigo: ee.Image) -> dict:
+    out = {}
     s2 = s2_compositos()
     for k, (lon, lat, _) in ZOOMS.items():
         c = ee.Geometry.Point([lon, lat]).transform(CRS, 1).coordinates().getInfo()
@@ -115,8 +123,7 @@ def baixar() -> dict:
         out[f"rgb_{k}"] = pixels(s2, zx0, zy1, 10, n, n, ["B8", "B4", "B3"])
         out[f"tr_{k}"] = pixels(trigo, zx0, zy1, 10, n, n, ["trigo"])[..., 0]
         out[f"xy_{k}"] = np.array(c)
-        print("  zoom", k)
-    np.savez_compressed(CACHE, **out)
+        print("  zoom", k, flush=True)
     return out
 
 
@@ -130,6 +137,11 @@ def estica(rgb: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     d = dict(np.load(CACHE)) if CACHE.exists() and "--refazer" not in sys.argv else baixar()
+    if "--zooms" in sys.argv:                          # refaz só os detalhes, mantendo a visão geral
+        ee.Initialize(project="mapbiomas-brazil")
+        lim = json.loads((fa.CLS / "limiares.json").read_text())[VERSAO]
+        d.update(baixar_zooms(colecao().gte(lim).unmask(0).rename("trigo")))
+        np.savez_compressed(CACHE, **d)
     x0, y1, cel = d["geo"]
     f = d["frac"] * 100
     ny, nx = f.shape
@@ -168,9 +180,11 @@ def main() -> None:
     for i, (k, (lon, lat, nome)) in enumerate(ZOOMS.items()):
         a2 = fig.add_subplot(gs[i, 1])
         n = d[f"tr_{k}"].shape[0]
-        a2.imshow(estica(d[f"rgb_{k}"]), interpolation="nearest", extent=(0, n, n, 0))
-        a2.contourf(d[f"tr_{k}"], levels=[0.5, 1.5], colors=["#f5dc92"], alpha=0.35)
-        a2.contour(d[f"tr_{k}"], levels=[0.5], colors=["#ffd84a"], linewidths=0.6)
+        rgb = estica(d[f"rgb_{k}"])
+        rgb = 0.55 * rgb + 0.45 * rgb.mean(axis=-1, keepdims=True)     # falsa cor meio dessaturada
+        a2.imshow(rgb, interpolation="nearest", extent=(0, n, n, 0))
+        a2.imshow(np.ma.masked_less(d[f"tr_{k}"], 0.5), cmap=ListedColormap(["#ffd400"]), alpha=0.7,
+                  interpolation="nearest", extent=(0, n, n, 0))
         a2.set_xlim(0, n)
         a2.set_ylim(n, 0)
         a2.set_xticks([])
@@ -178,7 +192,7 @@ def main() -> None:
         for s_ in a2.spines.values():
             s_.set_visible(True)
             s_.set_linewidth(0.6)
-        a2.set_title(f"({k}) {nome}  ·  {abs(lat):.2f}°S, {abs(lon):.2f}°W", loc="left", fontsize=7.5,
+        a2.set_title(f"({k}) {nome} · {abs(lat):.2f}°S, {abs(lon):.2f}°W", loc="left", fontsize=7.5,
                      fontweight="bold")
         a2.add_patch(Rectangle((n - 250, n - 70), 200, 14, fc="white", ec="white", lw=0.5))
         a2.text(n - 150, n - 82, "2 km", color="white", ha="center", va="bottom", fontsize=6.5,
@@ -187,8 +201,8 @@ def main() -> None:
             a2.annotate("N", xy=(n - 40, 60), xytext=(n - 40, 150), ha="center", va="center", color="white",
                         fontsize=7, fontweight="bold",
                         arrowprops=dict(arrowstyle="-|>", color="white", lw=1.2))
-    fig.legend([Patch(fc="#f5dc92", ec="#ffd84a", alpha=0.8)],
-               ["Mapped wheat (10 m)\nBackground: Sentinel-2 Aug–Sep median,\nfalse colour (NIR, red, green)"],
+    fig.legend([Patch(fc="#ffd400", ec="none", alpha=0.7)],
+               ["Mapped wheat (10-m pixels)\nBackground: Sentinel-2 Aug–Sep median,\nfalse colour (NIR, red, green), desaturated"],
                loc="lower right", bbox_to_anchor=(0.99, 0.04), fontsize=6.5, frameon=False)
     fig.text(0.06, 0.0, "SIRGAS 2000 / Brazil Polyconic (EPSG:5880). Base maps: IBGE, Natural Earth.",
              fontsize=6.3, color=fa.TINTA2)
