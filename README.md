@@ -58,7 +58,6 @@ mapa?**
 | [`08_validacao/`](08_validacao) | Desenho da validação ([`desenho_validacao_artigo.md`](08_validacao/desenho_validacao_artigo.md)), amostra de referência, estimativas, omissão, área × PAM/Conab, clima e Censo |
 | [`09_figuras/`](09_figuras) | Figuras do artigo ([`artigo/`](09_figuras/artigo)) e da fase de desenvolvimento ([`desenvolvimento/`](09_figuras/desenvolvimento)) |
 | [`10_app/`](10_app) | Aplicativo do GEE para navegar pelos mapas e painel de interpretação da amostra |
-| [`artigo/`](artigo) | Manuscrito LaTeX ([`manuscrito/`](artigo/manuscrito)), escopo e notas da Discussão |
 | [`docs/`](docs) | Registro cronológico das decisões ([`decisoes.md`](docs/decisoes.md)) e figuras de diagnóstico das etapas |
 | [`scripts/`](scripts) | Orquestração da série de mapas no GEE (lançamento por safra, acompanhamento e retomada) |
 
@@ -84,7 +83,6 @@ Ordem de execução:
    - `08_validacao/01`, `03`, `09`–`16`;
    - a tabela final do artigo sai de `11_validacao_artigo.py`.
 6. **Figuras:** `python 09_figuras/figuras_artigo.py` e `python 09_figuras/figura03_mapa.py`.
-7. **Manuscrito:** `cd artigo/manuscrito && latexmk -pdf main.tex`.
 
 ### Dados
 

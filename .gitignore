@@ -12,22 +12,8 @@ __pycache__/
 # cache das figuras que leem o GEE
 09_figuras/artigo/cache_*.npz
 
-# LaTeX: auxiliares e PDF compilado (o fonte fica em artigo/manuscrito/)
-artigo/manuscrito/*.aux
-artigo/manuscrito/*.bbl
-artigo/manuscrito/*.blg
-artigo/manuscrito/*.log
-artigo/manuscrito/*.out
-artigo/manuscrito/*.fls
-artigo/manuscrito/*.fdb_latexmk
-artigo/manuscrito/*.synctex.gz
-artigo/manuscrito/*.pdf
-
-# modelo original da Springer (a classe e o estilo usados estão em artigo/manuscrito/)
-artigo/sn-article-template/
-
-# notas de trabalho fora do repositório
-artigo/revisao_simulada/
+# manuscrito, carta e notas do artigo: só locais, fora do repositório
+artigo/
 
 # agendamento local (launchd) da retomada do processamento
 scripts/*.plist
