@@ -196,8 +196,8 @@ def fig02_fluxo() -> None:
     caixa(2, 18, 26, 12, "IBGE PAM (municipal area)\nConab, Census 2017")
     caixa(2, 2, 26, 11, "ERA5-Land (winter climate)")
     # mapeamento
-    caixa(33, 76, 31, 13, "Label curation: temporal coherence\nof the winter cycle (Eq. 8)")
-    caixa(33, 58, 31, 13, "Phenology: emergence, peak, maturity;\nsix phase composites aligned\nto the municipal sowing window")
+    caixa(33, 76, 31, 13, "Label curation: temporal coherence\nof the winter cycle (Eq. 2)")
+    caixa(33, 58, 31, 13, "Phenology: emergence, peak, maturity;\nsix phase composites in days\nafter the detected emergence")
     caixa(33, 40, 31, 13, "XGBoost wheat vs. other, per pixel\n(10 m); 5-fold 50-km spatial blocks")
     caixa(33, 20, 31, 15, "Threshold\n(a) fixed: calibrated vs. PAM 2019\n(b) annual: recall on SICOR fields\nof the season (no PAM)",
           cor="#eef4fc", borda=AZUL[4])
@@ -294,6 +294,20 @@ def fig04_acuracia() -> None:
 
 
 # ------------------------------------------------------------------------------------------------ fig05
+def area_ls(lim: dict) -> pd.DataFrame:
+    """Área Landsat (limiar fixo) por UF e no Sul, nas safras com tabela pronta (2017–2019)."""
+    p, linhas = pam_s1(), []
+    for a in (2017, 2018, 2019):
+        arq = CLS / "area_municipal" / f"area_municipal_ls_{a}.csv"
+        if not arq.exists():
+            continue
+        m = pd.read_csv(arq)[["cod_mun", f"area_p{lim['ls']}"]].rename(columns={f"area_p{lim['ls']}": "ls"})
+        g = p[p["ano"] == a].merge(m, on="cod_mun", how="left").fillna(0).groupby("uf")[["area_plantada_ha", "ls"]].sum()
+        g.loc["South"] = g.sum()
+        linhas.append(g.assign(ano=a))
+    return pd.concat(linhas).reset_index().rename(columns={"index": "uf"}) if linhas else pd.DataFrame()
+
+
 def fig05_area_pam() -> None:
     lim = json.loads((CLS / "limiares.json").read_text())
     p = pam_s1()
@@ -333,9 +347,15 @@ def fig05_area_pam() -> None:
     a = r[r["regra"] == "recalibrado_sicor"].set_index("ano")["razao_mun"].reindex(SAFRAS)
     for i in x:
         ax.plot([i, i], [f.iloc[i], a.iloc[i]], color=EIXO, lw=0.8, zorder=2)
-    ax.scatter(x, f, s=22, color=AZUL[5], zorder=3, label="Fixed threshold (2019 vs. PAM)")
+    ax.scatter(x, f, s=22, color=AZUL[5], zorder=3, label="Sentinel, fixed threshold (2019 vs. PAM)")
     ax.scatter(x, a, s=22, facecolor="white", edgecolor=AZUL[5], lw=1.1, zorder=3,
-               label="Annual threshold (SICOR, no PAM)")
+               label="Sentinel, annual threshold (SICOR, no PAM)")
+    ls_ = area_ls(lim)
+    if len(ls_):
+        e = ls_[ls_["uf"] == "South"]
+        xi = [SAFRAS.index(a) for a in e["ano"]]
+        ax.scatter(np.array(xi) + 0.22, e["ls"] / e["area_plantada_ha"], s=20, marker="^", color=VERMELHO[2],
+                   zorder=3, label="Landsat 30 m, fixed threshold")
     ax.text(6, 0.57, "optical only", ha="center", fontsize=6.5, color=TINTA2)
     ax.set_xticks(x, [str(s_) for s_ in SAFRAS], rotation=45)
     ax.set_ylim(0.55, 1.2)
@@ -386,6 +406,7 @@ def fig06_area_uf() -> None:
         linhas.append(g.assign(ano=a))
     t = pd.concat(linhas).reset_index().rename(columns={"index": "uf"})
     cs = c.replace({"uf": {"Sul": "South"}}).set_index(["uf", "ano"])["conab_ha"]
+    ls_ = area_ls(lim)
     fig, axs = plt.subplots(1, 4, figsize=(W2, 2.4), sharex=True)
     for ax, uf in zip(axs, ["PR", "SC", "RS", "South"]):
         e = t[t["uf"] == uf].set_index("ano").reindex(SAFRAS)
@@ -396,6 +417,10 @@ def fig06_area_uf() -> None:
         ax.plot(SAFRAS, e["fixo"] / 1e3, color=cor, lw=0, marker="o", ms=4, label="Map, fixed threshold")
         ax.plot(SAFRAS, e["anual"] / 1e3, color=cor, lw=0, marker="o", ms=4, mfc="white",
                 label="Map, annual threshold")
+        if len(ls_):
+            e = ls_[ls_["uf"] == uf]
+            ax.plot(e["ano"], e["ls"] / 1e3, color=TINTA, lw=0, marker="^", ms=4, mfc="none", mew=0.9,
+                    label="Landsat, fixed threshold")
         ax.set_title(uf, fontsize=8, color=TINTA)
         ax.set_ylim(0, None)
         ax.set_xticks([2017, 2019, 2021, 2023, 2025])
@@ -404,11 +429,10 @@ def fig06_area_uf() -> None:
     axs[0].set_ylabel("Wheat area (kha)")
     hs = [Line2D([], [], color=TINTA, lw=1.4), Line2D([], [], color=TINTA2, lw=1, ls="--"),
           Line2D([], [], color=TINTA2, marker="o", lw=0, ms=4),
-          Line2D([], [], color=TINTA2, marker="o", lw=0, ms=4, mfc="white")]
-    fig.legend(hs, ["PAM", "Conab", "Map, fixed threshold", "Map, annual threshold"], loc="lower center",
-               ncol=4, bbox_to_anchor=(0.5, -0.2))
-    fig.text(0.5, -0.24, "2017–2018: Sentinel-2 SR scarce before Dec. 2018; Landsat bridge pending.",
-             ha="center", fontsize=6.5, color=TINTA2)
+          Line2D([], [], color=TINTA2, marker="o", lw=0, ms=4, mfc="white"),
+          Line2D([], [], color=TINTA, marker="^", lw=0, ms=4, mfc="none", mew=0.9)]
+    fig.legend(hs, ["PAM", "Conab", "Sentinel, fixed threshold", "Sentinel, annual threshold",
+                    "Landsat, fixed threshold"], loc="lower center", ncol=5, bbox_to_anchor=(0.5, -0.2))
     fig.subplots_adjust(wspace=0.35)
     salvar(fig, "fig06_area_by_state")
 
