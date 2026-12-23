@@ -2,9 +2,9 @@
 
 1. Mapas: o app lê os blocos direto das pastas TRIGO/mapa_<ano> (sem cópia, para não dobrar o espaço de
    assets; a cota de 250 GiB estourou em 2026-12-19 com a antiga coleção TRIGO/app/mapas_trigo). Este script
-   só grava no app_trigo.js o produto (versão) de cada safra e os limiares calibrados.
+   só grava no app_trigo.js o produto (versão) e o limiar de cada safra.
 2. Tabela TRIGO/app/municipios: polígonos dos municípios do domínio S1 com nome, UF e, por safra, a área
-   mapeada (p ≥ limiar; tabelas area_municipal_<versao>) e a área plantada da PAM (mapa_<ano>, pam_<ano>).
+   mapeada (p ≥ limiar da safra; tabelas area_municipal_<versao>) e a área plantada da PAM (mapa_<ano>, pam_<ano>).
 
 Uso: python 10_app/01_preparar_assets.py [--sem-copia] [--sem-tabela]
 """
@@ -23,17 +23,21 @@ BASE = "projects/fcoliveira/assets/TRIGO"
 CLIMA = f"{BASE}/climatologia_plantio_municipio"
 JS = RAIZ / "10_app" / "app_trigo.js"
 TAB = f"{BASE}/app/municipios"
-# produto do app por safra: Landsat (30 m) até 2016; Sentinel-2 (10 m), com radar onde há Sentinel-1, de 2017 em diante
-PRODUTO = {**{a: "ls" for a in range(1985, 2017)},
-           2017: "s2r", 2018: "s2r", 2019: "s2r", 2020: "s2r", 2021: "s2r",
+# produto do app por safra (o do artigo): Sentinel-2 a 10 m, com Sentinel-1 onde há radar
+PRODUTO = {2017: "s2r", 2018: "s2r", 2019: "s2r", 2020: "s2r", 2021: "s2r",
            2022: "s2", 2023: "s2", 2024: "s2", 2025: "s2r"}
-# s2 e ls: provisórios até a calibração com os mapas de 2019 × PAM (s2: máximo F1 fora da dobra)
-LIMIAR = {"s2r": 74, "s2": 66, "ls": 50}
-# limiares calibrados (scripts/pos_safra.py: área total de 2019 = PAM) substituem os provisórios
+# limiar por safra: o anual do artigo (Eq. 4), definido pelas glebas do SICOR da própria safra
+# (08_validacao/12_recalibracao_anual.py); sem ele, o limiar fixo calibrado em 2019 (limiares.json)
+LIMIAR = {"s2r": 74, "s2": 84}
 _CAL = RAIZ / "dados" / "intermediarios" / "classificacao" / "limiares.json"
 if _CAL.exists():
     import json
     LIMIAR.update(json.loads(_CAL.read_text()))
+LIMIAR_ANO = {a: LIMIAR[v] for a, v in PRODUTO.items()}
+_REC = RAIZ / "dados" / "intermediarios" / "validacao" / "recalibracao_anual.csv"
+if _REC.exists():
+    _r = pd.read_csv(_REC)
+    LIMIAR_ANO.update(_r[_r["regra"] == "recalibrado_sicor"].set_index("ano")["limiar"].astype(int).to_dict())
 
 
 def existe(a: str) -> bool:
@@ -58,10 +62,10 @@ def listar(pasta: str) -> list[dict]:
 
 
 def copiar() -> None:
-    """Grava PRODUTO e LIMIAR no app_trigo.js (o app monta a coleção a partir das pastas mapa_<ano>)."""
+    """Grava PRODUTO e LIMIAR (por safra) no app_trigo.js (o app monta a coleção a partir das pastas mapa_<ano>)."""
     txt = JS.read_text()
-    prod = "{" + ", ".join(f"{a}: '{v}'" for a, v in PRODUTO.items() if v != "ls") + "}"
-    lim = "{" + ", ".join(f"{v}: {LIMIAR[v]}" for v in ("s2r", "s2", "ls")) + "}"
+    prod = "{" + ", ".join(f"{a}: '{v}'" for a, v in PRODUTO.items()) + "}"
+    lim = "{" + ", ".join(f"{a}: {LIMIAR_ANO[a]}" for a in PRODUTO) + "}"
     novo = re.sub(r"var PRODUTO = \{.*?\};", f"var PRODUTO = {prod};", txt)
     novo = re.sub(r"var LIMIAR = \{.*?\};", f"var LIMIAR = {lim};", novo)
     if novo != txt:
@@ -87,7 +91,7 @@ def tabela() -> None:
         if not existe(a):
             continue
         m = pd.DataFrame([f["properties"] for f in ee.FeatureCollection(a).getInfo()["features"]])
-        t[f"mapa_{ano}"] = m.set_index("cod_mun")[f"area_p{LIMIAR[v]}"].reindex(t.index).fillna(0).round(1)
+        t[f"mapa_{ano}"] = m.set_index("cod_mun")[f"area_p{LIMIAR_ANO[ano]}"].reindex(t.index).fillna(0).round(1)
         p = pam[pam["ano"] == ano].set_index("cod_mun")["area_plantada_ha"]
         t[f"pam_{ano}"] = p.reindex(t.index).fillna(0)
         anos.append(ano)
